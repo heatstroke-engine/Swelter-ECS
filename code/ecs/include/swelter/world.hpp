@@ -16,6 +16,7 @@
 #include <memory>
 #include <ranges>
 #include <unordered_map>
+#include <atomic>
 
 namespace Swelter
 {
@@ -73,13 +74,16 @@ namespace Swelter
                 requires (Component<std::remove_cvref_t<Ts>> && ...)
             Entity create(Ts&&... values)
             {
+                #ifdef HS_DEBUG_MODE
+                debugAssertion(iterating == 0, "Structural change while iterating: use a CommandBuffer");
+                #endif
                 compileTimeAssertion(MP::is_unique_v<std::remove_cvref_t<Ts>...>);
 
-                ArchetypeId_t destination = archetypeWithBundle(ROOT_ARCHETYPE,BundleRegistry::id<Ts...>());
-                Archetype* arch =  archetypes[destination].get();
-                
                 Entity new_e = table.reserve();
-                RowLocation loc = arch->addRow(new_e);
+
+                EntityLocation e_loc = materializeEntity(new_e, BundleRegistry::id<Ts...>());
+                [[maybe_unused]] RowLocation loc = e_loc.location;
+                [[maybe_unused]] Archetype* arch = archetypes[e_loc.archetype].get();
 
                 ([&]() {
                     if constexpr (!std::is_empty_v<std::remove_cvref_t<Ts>>) {
@@ -87,8 +91,6 @@ namespace Swelter
                     }
                 }(), ...);
 
-                table.place(new_e, destination, loc);
-                
                 return new_e;
             }
 
@@ -104,6 +106,10 @@ namespace Swelter
              */
             void destroy(const Entity& e)
             {
+                #ifdef HS_DEBUG_MODE
+                debugAssertion(iterating == 0, "Structural change while iterating: use a CommandBuffer");
+                #endif
+
                 if(runTimeAssertion(table.isAlive(e)))
                 {
                     if(table.isPlaced(e))
@@ -213,15 +219,20 @@ namespace Swelter
             template<typename... Ts> requires (sizeof...(Ts) > 0 && (Component<std::remove_cvref_t<Ts>> && ...))
             void add(const Entity e, Ts&&... values)
             {
+                #ifdef HS_DEBUG_MODE
+                debugAssertion(iterating == 0, "Structural change while iterating: use a CommandBuffer");
+                #endif
+
                 compileTimeAssertion(MP::is_unique_v<std::remove_cvref_t<Ts>...>);
                 debugAssertion(table.isAlive(e));
 
                 const EntityLocation e_loc = table.location(e);
-
                 const ArchetypeId_t src = e_loc.archetype;
-                const ArchetypeId_t dst = archetypeWithBundle(src,BundleRegistry::id<Ts...>());
 
-                const RowLocation loc = src != dst ? moveEntity(e,dst) : e_loc.location;
+                EntityLocation dst_loc = moveWithBundle(e, BundleRegistry::id<Ts...>());
+
+                const ArchetypeId_t dst = dst_loc.archetype;
+                const RowLocation loc = dst_loc.location;
     
                 ([&]() {
                     using U = std::remove_cvref_t<Ts>;
@@ -267,20 +278,14 @@ namespace Swelter
             template<typename... Ts> requires (sizeof...(Ts) > 0 && (Component<std::remove_cvref_t<Ts>> && ...))
             void remove(const Entity e)
             {
+                #ifdef HS_DEBUG_MODE
+                debugAssertion(iterating == 0, "Structural change while iterating: use a CommandBuffer");
+                #endif
+
                 compileTimeAssertion(MP::is_unique_v<std::remove_cvref_t<Ts>...>);
                 debugAssertion(table.isAlive(e));
 
-                const ArchetypeId_t src = table.location(e).archetype;
-                const ArchetypeId_t dst = archetypeWithoutBundle(src,BundleRegistry::id<Ts...>());
-
-                if(dst == src)
-                {
-                    warning("Removing non present/s CMP/s");
-                }
-                else
-                {
-                    moveEntity(e, dst);
-                }
+                moveWithoutBundle(e, BundleRegistry::id<Ts...>());
             }
 
             /**
@@ -394,6 +399,62 @@ namespace Swelter
             World& operator=(World&&) = delete;
 
         private:
+            
+            #ifdef HS_DEBUG_MODE
+                std::atomic<std::uint16_t> iterating{0};
+            #endif
+            
+            Entity reserveEntity()
+            {
+                return table.reserve();
+            }
+
+            EntityLocation materializeEntity(const Entity e, const BundleId_t b_id)
+            {
+                debugAssertion(table.isAlive(e) && !table.isPlaced(e));
+
+                ArchetypeId_t destination = archetypeWithBundle(ROOT_ARCHETYPE, b_id);
+                Archetype* arch =  archetypes[destination].get();
+                
+                RowLocation loc = arch->addRow(e);
+                table.place(e, destination, loc);
+
+                return {destination,loc};
+            }
+
+            EntityLocation moveWithBundle(const Entity e, const BundleId_t b_id)
+            {
+                const EntityLocation e_loc = table.location(e);
+
+                const ArchetypeId_t src = e_loc.archetype;
+                const ArchetypeId_t dst = archetypeWithBundle(src, b_id);
+
+                const RowLocation loc = src != dst ? moveEntity(e,dst) : e_loc.location;
+
+                return {dst, loc};
+                
+            }
+
+            EntityLocation moveWithoutBundle(const Entity e, const BundleId_t b_id)
+            {
+                EntityLocation e_loc = table.location(e);
+                RowLocation loc = e_loc.location;
+
+                const ArchetypeId_t src = e_loc.archetype;
+                const ArchetypeId_t dst = archetypeWithoutBundle(src, b_id);
+
+                if(dst == src)
+                {
+                    warning("Removing non present/s CMP/s");
+                }
+                else
+                {
+                    loc = moveEntity(e, dst);
+                }
+
+                return {dst, loc};
+            }
+
 
             /**
              * @brief Moves an entity from its archetype to @p dst.

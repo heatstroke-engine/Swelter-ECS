@@ -184,6 +184,10 @@ namespace Swelter
                 [&]<typename... Ts>(MP::Typelist<Ts...>) {
                     compileTimeAssertion(std::is_invocable_v<F&, std::span<const Entity>, std::span<Ts>...>, "eachChunk: the function must take (span<const Entity>, span<T>...), one span per data term in the order of the query. Use span<const T> for const terms.");
                 }(Data_t{});
+                
+                #ifdef HS_DEBUG_MODE
+                ++world->iterating;
+                #endif
 
                 update();
 
@@ -203,6 +207,9 @@ namespace Swelter
                         }(Data_t{});
                     }
                 }
+                #ifdef HS_DEBUG_MODE
+                --world->iterating;
+                #endif
             }
 
             #ifdef HS_DEBUG_MODE

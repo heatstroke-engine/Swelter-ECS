@@ -32,7 +32,7 @@ namespace Swelter
          * @return The smallest multiple of @p align that is not less than @p val.
          */
         template <typename T>
-        constexpr T align_up(T val, T align)
+        constexpr inline T align_up(T val, T align)
         {
             return (val + (align - 1)) & ~(align - 1);
         }

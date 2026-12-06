@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <cstring>
+#include <memory>
 
 
 void seetype(auto)
@@ -1995,6 +1997,169 @@ void testQueryEdgeCases()
     }
 }
 
+// CommandArena: aligned memory from blocks that never move, reused after clear
+void testCommandArena()
+{
+#ifdef HS_DEBUG_MODE
+    using Swelter::detail::CommandArena;
+    using Swelter::detail::BLOCK_SIZE;
+    using Swelter::detail::BLOCK_ALIGN;
+
+    auto addr = [](const void* p) { return reinterpret_cast<std::uintptr_t>(p); };
+
+    // A new arena takes no memory: the first block comes with the first allocation
+    {
+        CommandArena arena;
+        debugAssertion(arena.debugBlockCount() == 0);
+        arena.clear();
+        debugAssertion(arena.debugBlockCount() == 0);
+
+        [[maybe_unused]] void* p = arena.allocate(8, 8);
+        debugAssertion(arena.debugBlockCount() == 1 && addr(p) % BLOCK_ALIGN == 0);
+    }
+
+    // Alignment: every power of two up to BLOCK_ALIGN, mixed with odd sizes so the cursor is never aligned by chance
+    {
+        CommandArena arena;
+        for(std::size_t align {1}; align <= BLOCK_ALIGN; align *= 2)
+        {
+            [[maybe_unused]] void* odd = arena.allocate(3, 1);
+            [[maybe_unused]] void* p = arena.allocate(5, align);
+            debugAssertion(addr(p) % align == 0);
+            debugAssertion(addr(p) >= addr(odd) + 3);
+        }
+        debugAssertion(arena.debugBlockCount() == 1);
+    }
+
+    // No overlaps: allocations in a row never step on each other
+    {
+        CommandArena arena;
+        struct Range { std::uintptr_t begin; std::uintptr_t end; };
+        std::vector<Range> ranges;
+        const std::size_t sizes[]  {1, 7, 16, 3, 64, 100, 8, 13};
+        const std::size_t aligns[] {1, 1, 16, 2, 64,   8, 8,  4};
+        for(std::size_t i{}; i < 200; ++i)
+        {
+            const std::size_t size = sizes[i % std::size(sizes)];
+            const void* p = arena.allocate(size, aligns[i % std::size(aligns)]);
+            ranges.push_back({addr(p), addr(p) + size});
+        }
+        std::ranges::sort(ranges, {}, &Range::begin);
+        for(std::size_t i{1}; i < ranges.size(); ++i)
+        {
+            debugAssertion(ranges[i - 1].end <= ranges[i].begin);
+        }
+    }
+
+    // Exact fit: a value of BLOCK_SIZE fills the first block, and the next one goes to a new block
+    {
+        CommandArena arena;
+        [[maybe_unused]] void* full = arena.allocate(BLOCK_SIZE, BLOCK_ALIGN);
+        debugAssertion(arena.debugBlockCount() == 1);
+        [[maybe_unused]] void* next = arena.allocate(1, 1);
+        debugAssertion(arena.debugBlockCount() == 2);
+        debugAssertion(addr(next) % BLOCK_ALIGN == 0);
+        debugAssertion(addr(next) < addr(full) || addr(next) >= addr(full) + BLOCK_SIZE);
+    }
+
+    // Several blocks: what was written in the first ones is still there, nothing moved
+    {
+        CommandArena arena;
+        constexpr std::size_t SIZE = 100;
+        std::vector<std::byte*> values;
+        while(arena.debugBlockCount() < 3)
+        {
+            auto* p = static_cast<std::byte*>(arena.allocate(SIZE, 4));
+            std::memset(p, static_cast<int>(values.size() % 256), SIZE);
+            values.push_back(p);
+        }
+        debugAssertion(values.size() > 2 * (BLOCK_SIZE / SIZE));
+        for(std::size_t i{}; i < values.size(); ++i)
+        {
+            for(std::size_t b{}; b < SIZE; ++b)
+            {
+                debugAssertion(values[i][b] == static_cast<std::byte>(i % 256));
+            }
+        }
+    }
+
+    // Reuse: after clear the same allocations get the same addresses, without new blocks
+    {
+        CommandArena arena;
+        auto run = [&]() {
+            std::vector<void*> ptrs;
+            for(std::size_t i{}; i < 1000; ++i)
+            {
+                ptrs.push_back(arena.allocate(24 + (i % 5) * 8, 8));
+            }
+            return ptrs;
+        };
+        const std::vector<void*> first = run();
+        [[maybe_unused]] const std::size_t blocks = arena.debugBlockCount();
+        debugAssertion(blocks > 1);
+
+        for(int frame{}; frame < 3; ++frame)
+        {
+            arena.clear();
+            [[maybe_unused]] const std::vector<void*> again = run();
+            debugAssertion(again == first);
+            debugAssertion(arena.debugBlockCount() == blocks);
+        }
+    }
+
+    // Objects that point to themselves (std::string with SSO) keep working when more blocks are added
+    {
+        CommandArena arena;
+        auto* small = std::construct_at(static_cast<std::string*>(arena.allocate(sizeof(std::string), alignof(std::string))), "hola");
+        auto* large = std::construct_at(static_cast<std::string*>(arena.allocate(sizeof(std::string), alignof(std::string))), longName(7));
+
+        while(arena.debugBlockCount() < 4)
+        {
+            arena.allocate(512, 8);
+        }
+        debugAssertion(*small == "hola" && *large == longName(7));
+
+        // The arena doesn't destroy anything: it is up to the caller, before clear
+        std::destroy_at(small);
+        std::destroy_at(large);
+        arena.clear();
+    }
+
+    // Moving the arena keeps the blocks and their addresses
+    {
+        CommandArena a;
+        auto* p = static_cast<int*>(a.allocate(sizeof(int), alignof(int)));
+        *p = 42;
+
+        CommandArena b = std::move(a);
+        debugAssertion(b.debugBlockCount() == 1 && *p == 42);
+        [[maybe_unused]] void* q = b.allocate(sizeof(int), alignof(int));
+        debugAssertion(addr(q) == addr(p) + sizeof(int));
+
+        CommandArena c;
+        c = std::move(b);
+        debugAssertion(c.debugBlockCount() == 1 && *p == 42);
+    }
+
+    // A moved-from arena is like a new one and can be used again, even if it was past its first block
+    {
+        CommandArena a;
+        while(a.debugBlockCount() < 3)
+        {
+            a.allocate(512, 8);
+        }
+        CommandArena b = std::move(a);
+        debugAssertion(b.debugBlockCount() == 3);
+
+        debugAssertion(a.debugBlockCount() == 0);
+        [[maybe_unused]] void* p = a.allocate(16, 16);
+        debugAssertion(a.debugBlockCount() == 1);
+        [[maybe_unused]] void* q = a.allocate(16, 16);
+        debugAssertion(addr(q) == addr(p) + 16);
+    }
+#endif
+}
+
 int main() {
 
     logInit();
@@ -2022,6 +2187,7 @@ int main() {
     testQueryEach();
     testQueryTerms();
     testQueryEdgeCases();
+    testCommandArena();
 
     return 0;
 }

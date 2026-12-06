@@ -34,6 +34,7 @@ namespace Swelter
         // Component type-erase functions
         void (*destroy)(void*) = nullptr;                   ///< Calls the destructor of the object at the given address.
         void (*move_construct)(void*, void*) = nullptr;     ///< Move-constructs into the first address from the object at the second one.
+        void (*move_assign)(void*,void*) = nullptr;         ///< Move-assigns the object at the second address into the first one. If T can't be assigned, destroys the first one and move-constructs it again.
     };
 
     /**
@@ -54,6 +55,17 @@ namespace Swelter
             }),
             .move_construct = ([](void* to, void* from) {
                 std::construct_at(static_cast<T*>(to), std::move(*static_cast<T*>(from)));
+            }),
+            .move_assign = ([](void* to, void* from){
+                if constexpr(std::is_move_assignable_v<T>)
+                {
+                    *static_cast<T*>(to) = std::move(*static_cast<T*>(from));
+                }
+                else
+                {
+                    std::destroy_at(static_cast<T*>(to));
+                    std::construct_at(static_cast<T*>(to), std::move(*static_cast<T*>(from)));
+                }
             })
         };
     }

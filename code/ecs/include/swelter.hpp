@@ -16,3 +16,4 @@
 #include <swelter/archetype.hpp>
 #include <swelter/entity_table.hpp>
 #include <swelter/world.hpp>
+#include <swelter/commandbuffer.hpp>
