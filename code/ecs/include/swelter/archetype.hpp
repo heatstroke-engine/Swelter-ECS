@@ -287,6 +287,24 @@ namespace Swelter
         }
 
         /**
+         * @brief Column index, inside this archetype, of the component with ID @p id.
+         *
+         * #ids is sorted, so it is found with a binary search. The result is the position to pass
+         * to getColumn(std::size_t, std::size_t), which is not the same as the component ID:
+         * IDs are global to the registry, indices only count the columns of this archetype.
+         * @param id ID of a component of this archetype.
+         * @return Index of its column, in `[0, ids.size())`.
+         * @pre The archetype has the component (checked only in debug).
+         */
+        std::size_t cmpIdToColumnId(const CmpId_t id) const noexcept
+        {
+            const auto it = std::ranges::lower_bound(ids, id);
+            debugAssertion(it != ids.end() && *it == id, "The archetype doesn't have that component");
+
+            return (std::distance(ids.begin(), it));
+        }
+
+        /**
          * @brief Type-erased pointer to the start of a component column.
          * @param chunk_i Index of the chunk.
          * @param cmp_i Index of the component in #ids (not its ID).

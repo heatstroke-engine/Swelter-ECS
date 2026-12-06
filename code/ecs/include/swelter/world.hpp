@@ -24,6 +24,8 @@ namespace Swelter
     template<typename... Terms> requires (Component<MP::base_t<Terms>> && ...)
     class Query;
 
+	class CommandBuffer;
+
     /**
      * @brief Container of entities and their components.
      *
@@ -42,6 +44,8 @@ namespace Swelter
     class World
     {
         template<typename... Terms> requires (Component<MP::base_t<Terms>> && ...) friend class Query;
+
+        friend class CommandBuffer;
 
         public:
             static const ArchetypeId_t ROOT_ARCHETYPE = 0U;     ///< Archetype without components, where every entity starts.
@@ -133,6 +137,16 @@ namespace Swelter
             bool valid(const Entity e) const noexcept
             {
                 return table.isAlive(e);
+            }
+
+            /**
+             * @brief Checks whether an entity is alive and placed in this world.
+             * @param e Entity to check.
+             * @return true if @p e was created and not destroyed (its generation matches) and is placed.
+             */
+            bool isLive(const Entity e) const noexcept
+            {
+                return table.isAlive(e) && table.isPlaced(e);
             }
 
             /**

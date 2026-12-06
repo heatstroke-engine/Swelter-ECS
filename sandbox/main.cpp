@@ -10,11 +10,12 @@
 #include <string>
 #include <cstring>
 #include <memory>
+#include <source_location>
 
 
 void seetype(auto)
 {
-    std::cout << __PRETTY_FUNCTION__ << "\n";
+    std::cout << std::source_location::current().function_name() << "\n";
 }
 
 struct TPlayer {};
@@ -39,8 +40,8 @@ struct Name
 // Counts live instances: every constructor adds one and the destructor removes one
 struct Tracked
 {
-    inline static int alive {0};
-    int value {0};
+    inline static int alive{ 0 };
+    int value{ 0 };
 
     explicit Tracked(int v) noexcept : value(v) { ++alive; }
     Tracked(const Tracked& other) noexcept : value(other.value) { ++alive; }
@@ -53,7 +54,7 @@ struct Tracked
 // Can be moved but not assigned (const member), and counts live instances like Tracked
 struct Fixed
 {
-    inline static int alive {0};
+    inline static int alive{ 0 };
     const int value;
 
     explicit Fixed(int v) noexcept : value(v) { ++alive; }
@@ -89,17 +90,17 @@ void testChunkPool()
 
     // Alignment and no overlap between any pair of chunks
     std::array<Swelter::Chunk*, 5> chunks;
-    for(auto& chunk : chunks)
+    for (auto& chunk : chunks)
     {
         chunk = Swelter::ChunkPool::allocate();
     }
 
-    for(std::size_t i{}; i < chunks.size(); ++i)
+    for (std::size_t i{}; i < chunks.size(); ++i)
     {
         [[maybe_unused]] const auto a = reinterpret_cast<std::uintptr_t>(chunks[i]);
         debugAssertion(a % Swelter::COLUMN_ALIGN == 0);
 
-        for(std::size_t j = i + 1; j < chunks.size(); ++j)
+        for (std::size_t j = i + 1; j < chunks.size(); ++j)
         {
             [[maybe_unused]] const auto b = reinterpret_cast<std::uintptr_t>(chunks[j]);
             debugAssertion(std::max(a, b) - std::min(a, b) >= Swelter::CHUNK_SIZE);
@@ -110,7 +111,7 @@ void testChunkPool()
     debugAssertion(Swelter::ChunkPool::ownedCount() == chunks.size());
     debugAssertion(Swelter::ChunkPool::freeCount() == 0);
 
-    for(std::size_t i{}; i < 4; ++i)
+    for (std::size_t i{}; i < 4; ++i)
     {
         Swelter::ChunkPool::deallocate(chunks[i]);
     }
@@ -127,19 +128,19 @@ void testChunkPool()
 // Runs right after testChunkPool: it relies on the chunks that test left in the pool
 void testArchetype()
 {
-    Swelter::CmpRegistry::registerComponents<Position,Health>();
-    std::vector<Swelter::ComponentInfo> g; 
-    g.push_back(Swelter::CmpRegistry::info<Position>()); 
+    Swelter::CmpRegistry::registerComponents<Position, Health>();
+    std::vector<Swelter::ComponentInfo> g;
+    g.push_back(Swelter::CmpRegistry::info<Position>());
     g.push_back(Swelter::CmpRegistry::info<Health>());
-    Swelter::ArchetypeLayout layout =  Swelter::computeLayout(g);
+    Swelter::ArchetypeLayout layout = Swelter::computeLayout(g);
     debugAssertion(layout.capacity == 816);
     debugAssertion(layout.offsets[0] == 6528);
     debugAssertion(layout.offsets[1] == 13056);
 
     // Archetype: chunks are only requested when the first row arrives
-    std::vector<Swelter::CmpId_t> ids = {Swelter::CmpRegistry::id<Position>(),Swelter::CmpRegistry::id<Health>()};
+    std::vector<Swelter::CmpId_t> ids = { Swelter::CmpRegistry::id<Position>(),Swelter::CmpRegistry::id<Health>() };
     std::ranges::sort(ids);
-    Swelter::Archetype arch {ids};
+    Swelter::Archetype arch{ ids };
     const std::uint32_t capacity = arch.layout.capacity;
     debugAssertion(arch.getChunks().empty());
     debugAssertion(arch.bitset.test(Swelter::CmpRegistry::id<Position>()));
@@ -147,16 +148,16 @@ void testArchetype()
     debugAssertion(arch.bitset.count() == 2);
 
     // Fill exactly one chunk: every row lands in chunk 0, in order
-    for(std::size_t i{}; i < capacity; ++i)
+    for (std::size_t i{}; i < capacity; ++i)
     {
-        [[maybe_unused]] Swelter::RowLocation info = arch.addRow(Swelter::Entity{static_cast<std::uint32_t>(i),static_cast<std::uint32_t>(i)});
+        [[maybe_unused]] Swelter::RowLocation info = arch.addRow(Swelter::Entity{ static_cast<std::uint32_t>(i),static_cast<std::uint32_t>(i) });
         debugAssertion(info.chunk_idx == 0 && info.row == i);
     }
     debugAssertion(arch.getChunks().size() == 1);
     debugAssertion(arch.getChunks()[0].count == capacity);
 
     // One more row opens a second chunk at row 0
-    [[maybe_unused]] Swelter::RowLocation extra = arch.addRow(Swelter::Entity{capacity});
+    [[maybe_unused]] Swelter::RowLocation extra = arch.addRow(Swelter::Entity{ capacity });
     debugAssertion(extra.chunk_idx == 1 && extra.row == 0);
     debugAssertion(arch.getChunks().size() == 2);
     debugAssertion(arch.getChunks()[1].count == 1);
@@ -166,11 +167,11 @@ void testArchetype()
     debugAssertion(Swelter::ChunkPool::freeCount() == 1);
 
     // Entity column: each row holds the entity it was added with
-    for(std::size_t c{}; c < arch.getChunks().size(); ++c)
+    for (std::size_t c{}; c < arch.getChunks().size(); ++c)
     {
         const auto& desc = arch.getChunks()[c];
         [[maybe_unused]] const std::span<Swelter::Entity> entities = arch.getEntities(c);
-        for(std::size_t r{}; r < desc.count; ++r)
+        for (std::size_t r{}; r < desc.count; ++r)
         {
             debugAssertion(entities[r].index == c * capacity + r);
         }
@@ -185,12 +186,12 @@ void testArchetype()
     debugAssertion(reinterpret_cast<std::uintptr_t>(hp_col) % Swelter::COLUMN_ALIGN == 0);
 
     // Write every row of chunk 0, then read everything back
-    for(std::size_t i{}; i < capacity; ++i)
+    for (std::size_t i{}; i < capacity; ++i)
     {
-        std::construct_at(pos_col + i, Position{static_cast<float>(i), static_cast<float>(i) + 0.5f});
-        std::construct_at(hp_col + i, Health{static_cast<float>(i) * 2});
+        std::construct_at(pos_col + i, Position{ static_cast<float>(i), static_cast<float>(i) + 0.5f });
+        std::construct_at(hp_col + i, Health{ static_cast<float>(i) * 2 });
     }
-    for(std::size_t i{}; i < capacity; ++i)
+    for (std::size_t i{}; i < capacity; ++i)
     {
         debugAssertion(pos_col[i].x == static_cast<float>(i));
         debugAssertion(pos_col[i].y == static_cast<float>(i) + 0.5f);
@@ -198,26 +199,26 @@ void testArchetype()
     }
 
     // Columns of different chunks are independent
-    std::construct_at(arch.getColumn<Health>(1), Health{-1.f});
+    std::construct_at(arch.getColumn<Health>(1), Health{ -1.f });
     debugAssertion(arch.getColumn<Health>(1)->h == -1.f);
     debugAssertion(hp_col[0].h == 0.f);
 
     // removeRow: archetype with trivial (Position, Health) and non trivial (Name) components
-    std::vector<Swelter::CmpId_t> rm_ids = {Swelter::CmpRegistry::id<Position>(),
+    std::vector<Swelter::CmpId_t> rm_ids = { Swelter::CmpRegistry::id<Position>(),
                                                          Swelter::CmpRegistry::id<Health>(),
-                                                         Swelter::CmpRegistry::id<Name>()};
+                                                         Swelter::CmpRegistry::id<Name>() };
     std::ranges::sort(rm_ids);
-    Swelter::Archetype rm_arch {rm_ids};
+    Swelter::Archetype rm_arch{ rm_ids };
     const std::uint32_t rm_cap = rm_arch.layout.capacity;
 
     // Full chunk 0 plus 2 rows in chunk 1. Row data depends on the entity, so a moved row can be recognised
     const std::size_t rm_rows = rm_cap + 2;
-    for(std::size_t i{}; i < rm_rows; ++i)
+    for (std::size_t i{}; i < rm_rows; ++i)
     {
-        auto [c, r] = rm_arch.addRow(Swelter::Entity{static_cast<std::uint32_t>(i),static_cast<std::uint32_t>(i)});
-        std::construct_at(rm_arch.getColumn<Position>(c) + r, Position{static_cast<float>(i), static_cast<float>(i)});
-        std::construct_at(rm_arch.getColumn<Health>(c) + r, Health{static_cast<float>(i) * 2});
-        std::construct_at(rm_arch.getColumn<Name>(c) + r, Name{longName(i)});
+        auto [c, r] = rm_arch.addRow(Swelter::Entity{ static_cast<std::uint32_t>(i),static_cast<std::uint32_t>(i) });
+        std::construct_at(rm_arch.getColumn<Position>(c) + r, Position{ static_cast<float>(i), static_cast<float>(i) });
+        std::construct_at(rm_arch.getColumn<Health>(c) + r, Health{ static_cast<float>(i) * 2 });
+        std::construct_at(rm_arch.getColumn<Name>(c) + r, Name{ longName(i) });
     }
     debugAssertion(rm_arch.getChunks().size() == 2);
     debugAssertion(rm_arch.getChunks()[1].count == 2);
@@ -258,18 +259,18 @@ void testArchetype()
     [[maybe_unused]] std::size_t free_before_dtor = 0;
     [[maybe_unused]] std::size_t dtor_chunks = 0;
     {
-        std::vector<Swelter::CmpId_t> tr_ids = {Swelter::CmpRegistry::id<Position>(),
-                                                             Swelter::CmpRegistry::id<Tracked>()};
+        std::vector<Swelter::CmpId_t> tr_ids = { Swelter::CmpRegistry::id<Position>(),
+                                                             Swelter::CmpRegistry::id<Tracked>() };
         std::ranges::sort(tr_ids);
-        Swelter::Archetype tr_arch {tr_ids};
+        Swelter::Archetype tr_arch{ tr_ids };
         const std::uint32_t tr_cap = tr_arch.layout.capacity;
 
         // 2 full chunks and 3 rows in a third one
         const std::size_t tr_rows = 2 * tr_cap + 3;
-        for(std::size_t i{}; i < tr_rows; ++i)
+        for (std::size_t i{}; i < tr_rows; ++i)
         {
-            auto [c, r] = tr_arch.addRow(Swelter::Entity{static_cast<std::uint32_t>(i),static_cast<std::uint32_t>(i)});
-            std::construct_at(tr_arch.getColumn<Position>(c) + r, Position{static_cast<float>(i), 0.f});
+            auto [c, r] = tr_arch.addRow(Swelter::Entity{ static_cast<std::uint32_t>(i),static_cast<std::uint32_t>(i) });
+            std::construct_at(tr_arch.getColumn<Position>(c) + r, Position{ static_cast<float>(i), 0.f });
             std::construct_at(tr_arch.getColumn<Tracked>(c) + r, static_cast<int>(i));
         }
         debugAssertion(tr_arch.getChunks().size() == 3);
@@ -325,7 +326,7 @@ void testEntityTable()
     Swelter::EntityTable paged;
     const std::size_t paged_count = Swelter::ENTITY_PAGE_SIZE + 1;
     std::vector<Swelter::Entity> paged_es;
-    for(std::size_t i{}; i < paged_count; ++i)
+    for (std::size_t i{}; i < paged_count; ++i)
     {
         paged_es.push_back(paged.reserve());
         debugAssertion(paged_es.back().index == i && paged_es.back().generation == 0);
@@ -342,11 +343,11 @@ void testEntityTable()
     paged_es[Swelter::ENTITY_PAGE_SIZE] = from_p1;
 
     // Long free list: release everything in order, it comes back in reverse order
-    for(const Swelter::Entity& e : paged_es)
+    for (const Swelter::Entity& e : paged_es)
     {
         paged.release(e);
     }
-    for(std::size_t i{}; i < paged_count; ++i)
+    for (std::size_t i{}; i < paged_count; ++i)
     {
         [[maybe_unused]] Swelter::Entity e = paged.reserve();
         [[maybe_unused]] const Swelter::Entity& old = paged_es[paged_count - 1 - i];
@@ -362,11 +363,11 @@ void testEntityTable()
     debugAssertion(!table.isAlive(e0) && !table.isAlive(e1));   // released, their indices are reused by r0 and r1
     debugAssertion(table.isAlive(r0) && table.isAlive(r1));
     debugAssertion(!table.isAlive(Swelter::NULL_ENTITY));
-    debugAssertion(!table.isAlive(Swelter::Entity{100, 0}));    // index never handed out
+    debugAssertion(!table.isAlive(Swelter::Entity{ 100, 0 }));    // index never handed out
 
     // place, location and isPlaced: a reserved entity has no row until it is placed
     debugAssertion(!table.isPlaced(fresh));
-    table.place(fresh, 7, Swelter::RowLocation{2, 3});
+    table.place(fresh, 7, Swelter::RowLocation{ 2, 3 });
     debugAssertion(table.isPlaced(fresh));
     [[maybe_unused]] const Swelter::EntityLocation fresh_loc = table.location(fresh);
     debugAssertion(fresh_loc.archetype == 7);
@@ -383,7 +384,7 @@ void testEntityTable()
     Swelter::EntityTable retire;
     [[maybe_unused]] const Swelter::Entity victim = retire.reserve();
     retire.debugSetGeneration(victim.index, UINT32_MAX - 1);
-    [[maybe_unused]] const Swelter::Entity last_gen {victim.index, UINT32_MAX - 1};
+    [[maybe_unused]] const Swelter::Entity last_gen{ victim.index, UINT32_MAX - 1 };
     debugAssertion(!retire.isAlive(victim));
     debugAssertion(retire.isAlive(last_gen));
     retire.release(last_gen);
@@ -402,40 +403,40 @@ void testEntityTable()
 void testTableArchetypeIntegration()
 {
     {
-        std::vector<Swelter::CmpId_t> it_ids = {Swelter::CmpRegistry::id<Position>(),
-                                                             Swelter::CmpRegistry::id<Name>()};
+        std::vector<Swelter::CmpId_t> it_ids = { Swelter::CmpRegistry::id<Position>(),
+                                                             Swelter::CmpRegistry::id<Name>() };
         std::ranges::sort(it_ids);
-        Swelter::Archetype it_arch {it_ids};
+        Swelter::Archetype it_arch{ it_ids };
         const Swelter::ArchetypeId_t it_arch_id = 0;
         Swelter::EntityTable it_table;
 
         // 2 full chunks and 5 rows in a third one. Fresh table: index i is the i-th entity created
         const std::size_t it_rows = 2 * it_arch.layout.capacity + 5;
         std::vector<Swelter::Entity> it_es;
-        for(std::size_t i{}; i < it_rows; ++i)
+        for (std::size_t i{}; i < it_rows; ++i)
         {
             const Swelter::Entity e = it_table.reserve();
             const Swelter::RowLocation loc = it_arch.addRow(e);
-            std::construct_at(it_arch.getColumn<Position>(loc.chunk_idx) + loc.row, Position{static_cast<float>(e.index), 0.f});
-            std::construct_at(it_arch.getColumn<Name>(loc.chunk_idx) + loc.row, Name{longName(e.index)});
+            std::construct_at(it_arch.getColumn<Position>(loc.chunk_idx) + loc.row, Position{ static_cast<float>(e.index), 0.f });
+            std::construct_at(it_arch.getColumn<Name>(loc.chunk_idx) + loc.row, Name{ longName(e.index) });
             it_table.place(e, it_arch_id, loc);
             it_es.push_back(e);
         }
 
         // Destroy one entity: remove its row, fix the entity moved into the hole, release its id
         auto destroy = [&](const Swelter::Entity victim_e)
-        {
-            const Swelter::EntityLocation loc = it_table.location(victim_e);
-            if(const std::optional<Swelter::Entity> moved_e = it_arch.removeRow(loc.location.chunk_idx, loc.location.row))
             {
-                it_table.place(*moved_e, it_arch_id, loc.location);
-            }
-            it_table.release(victim_e);
-        };
+                const Swelter::EntityLocation loc = it_table.location(victim_e);
+                if (const std::optional<Swelter::Entity> moved_e = it_arch.removeRow(loc.location.chunk_idx, loc.location.row))
+                {
+                    it_table.place(*moved_e, it_arch_id, loc.location);
+                }
+                it_table.release(victim_e);
+            };
 
         // Every third entity: holes in every chunk, rows moved from the last chunk into the first ones
         [[maybe_unused]] std::size_t destroyed = 0;
-        for(std::size_t i{}; i < it_rows; i += 3)
+        for (std::size_t i{}; i < it_rows; i += 3)
         {
             destroy(it_es[i]);
             ++destroyed;
@@ -447,9 +448,9 @@ void testTableArchetypeIntegration()
 
         // Every live entity is where the table says, with its own components
         [[maybe_unused]] std::size_t live = 0;
-        for(const Swelter::Entity& e : it_es)
+        for (const Swelter::Entity& e : it_es)
         {
-            if(!it_table.isAlive(e)) continue;
+            if (!it_table.isAlive(e)) continue;
             ++live;
 
             [[maybe_unused]] const Swelter::EntityLocation loc = it_table.location(e);
@@ -461,7 +462,7 @@ void testTableArchetypeIntegration()
 
         // Rows in the archetype == live entities in the table
         [[maybe_unused]] std::size_t rows = 0;
-        for(const auto& desc : it_arch.getChunks())
+        for (const auto& desc : it_arch.getChunks())
         {
             rows += desc.count;
         }
@@ -479,7 +480,7 @@ void testWorldGraph()
     Swelter::World w;
     const Swelter::ArchetypeId_t root = 0;
     const Swelter::CmpId_t pos = CmpRegistry::id<Position>();
-    const Swelter::CmpId_t hp  = CmpRegistry::id<Health>();
+    const Swelter::CmpId_t hp = CmpRegistry::id<Health>();
     const Swelter::CmpId_t tag = CmpRegistry::id<TPlayer>();
 
     // A new world only has the root archetype: no components
@@ -487,7 +488,7 @@ void testWorldGraph()
     debugAssertion(w.debugArchetype(root).ids.empty());
 
     // Cold path: the same list gives the same archetype, a different one creates a new archetype
-    std::vector<Swelter::CmpId_t> pos_hp_ids = {pos, hp};
+    std::vector<Swelter::CmpId_t> pos_hp_ids = { pos, hp };
     std::ranges::sort(pos_hp_ids);
     [[maybe_unused]] const Swelter::ArchetypeId_t pos_hp = w.debugFindOrCreateArchetype(pos_hp_ids);
     debugAssertion(w.debugFindOrCreateArchetype(pos_hp_ids) == pos_hp);
@@ -545,7 +546,7 @@ void testWorldCreate()
     Swelter::World w;
 
     // rvalues
-    [[maybe_unused]] const Swelter::Entity e = w.create(Position{1.f, 2.f}, Health{3.f});
+    [[maybe_unused]] const Swelter::Entity e = w.create(Position{ 1.f, 2.f }, Health{ 3.f });
     debugAssertion(w.get<Position>(e).x == 1.f && w.get<Position>(e).y == 2.f);
     debugAssertion(w.get<Health>(e).h == 3.f);
     debugAssertion(w.has<Position>(e) && w.has<Health>(e));
@@ -560,15 +561,15 @@ void testWorldCreate()
     debugAssertion(cw.get<Position>(e).y == 2.f);
 
     // lvalues and const lvalues are copied, the originals are untouched
-    Position p {5.f, 6.f};
-    const Health h {7.f};
+    Position p{ 5.f, 6.f };
+    const Health h{ 7.f };
     [[maybe_unused]] const Swelter::Entity e_lvalue = w.create(p, h);
     debugAssertion(w.get<Position>(e_lvalue).x == 5.f && w.get<Health>(e_lvalue).h == 7.f);
     w.get<Position>(e_lvalue).x = -1.f;
     debugAssertion(p.x == 5.f);
 
     // Non trivial component
-    [[maybe_unused]] const Swelter::Entity e_name = w.create(Name{longName(1)});
+    [[maybe_unused]] const Swelter::Entity e_name = w.create(Name{ longName(1) });
     debugAssertion(w.get<Name>(e_name).s == longName(1));
 
     // Tags have no data, but has() sees them
@@ -584,7 +585,7 @@ void testWorldCreate()
 
 #ifdef HS_DEBUG_MODE
     // The order of the arguments doesn't matter: same archetype
-    [[maybe_unused]] const Swelter::Entity e_swapped = w.create(Health{1.f}, Position{2.f, 3.f});
+    [[maybe_unused]] const Swelter::Entity e_swapped = w.create(Health{ 1.f }, Position{ 2.f, 3.f });
     debugAssertion(w.debugArchetypeOf(e_swapped) == w.debugArchetypeOf(e));
     debugAssertion(w.debugArchetypeOf(e_lvalue) == w.debugArchetypeOf(e));
     debugAssertion(w.get<Position>(e_swapped).y == 3.f);
@@ -603,9 +604,9 @@ void testWorldDestroy()
 
         // Only the components stored in the world count: the temporaries passed to create are already destroyed
         std::vector<Swelter::Entity> es;
-        for(int i{}; i < 3; ++i)
+        for (int i{}; i < 3; ++i)
         {
-            es.push_back(w.create(Position{static_cast<float>(i), 0.f}, Tracked{i}));
+            es.push_back(w.create(Position{ static_cast<float>(i), 0.f }, Tracked{ i }));
         }
         debugAssertion(Tracked::alive == alive_before + 3);
 
@@ -626,7 +627,7 @@ void testWorldDestroy()
         debugAssertion(w.get<Tracked>(es[1]).value == 1);
 
         // The released index is reused (LIFO) with the next generation
-        [[maybe_unused]] const Swelter::Entity reused = w.create(Position{}, Tracked{9});
+        [[maybe_unused]] const Swelter::Entity reused = w.create(Position{}, Tracked{ 9 });
         debugAssertion(reused.index == es[2].index && reused.generation == es[2].generation + 1);
         debugAssertion(w.valid(reused) && !w.valid(es[2]));     // same index, only the new handle is valid
         debugAssertion(w.get<Tracked>(reused).value == 9);
@@ -646,23 +647,23 @@ void testWorldDestroy()
         Swelter::World w;
         std::vector<Swelter::Entity> es;
         const std::size_t count = 3000;     // a few chunks of {Position, Name}
-        for(std::size_t i{}; i < count; ++i)
+        for (std::size_t i{}; i < count; ++i)
         {
-            es.push_back(w.create(Position{static_cast<float>(i), 0.f}, Name{longName(i)}));
+            es.push_back(w.create(Position{ static_cast<float>(i), 0.f }, Name{ longName(i) }));
         }
 
         // Every third entity: holes in every chunk, filled with rows from the last one
         std::vector<bool> alive(count, true);
-        for(std::size_t i{}; i < count; i += 3)
+        for (std::size_t i{}; i < count; i += 3)
         {
             w.destroy(es[i]);
             alive[i] = false;
         }
 
-        for(std::size_t i{}; i < count; ++i)
+        for (std::size_t i{}; i < count; ++i)
         {
             debugAssertion(w.valid(es[i]) == alive[i]);
-            if(!alive[i]) continue;
+            if (!alive[i]) continue;
             debugAssertion(w.get<Position>(es[i]).x == static_cast<float>(i));
             debugAssertion(w.get<Name>(es[i]).s == longName(i));
         }
@@ -677,16 +678,16 @@ void testWorldAddRemove()
     // Values survive every move, in both directions
     {
         Swelter::World w;
-        const Swelter::Entity e = w.create(Position{1.f, 2.f});
+        const Swelter::Entity e = w.create(Position{ 1.f, 2.f });
 
         // rvalue
-        w.add(e, Health{3.f});
+        w.add(e, Health{ 3.f });
         debugAssertion(w.has<Position>(e) && w.has<Health>(e));
         debugAssertion(w.get<Position>(e).x == 1.f && w.get<Position>(e).y == 2.f);
         debugAssertion(w.get<Health>(e).h == 3.f);
 
         // lvalue: copied, the original keeps its value
-        Name name {longName(1)};
+        Name name{ longName(1) };
         w.add(e, name);
         debugAssertion(name.s == longName(1));
         debugAssertion(w.get<Name>(e).s == longName(1));
@@ -707,7 +708,7 @@ void testWorldAddRemove()
 #endif
 
         // From the root archetype, with a const lvalue
-        const Health h {8.f};
+        const Health h{ 8.f };
         w.add(e, h);
         debugAssertion(w.get<Health>(e).h == 8.f);
     }
@@ -716,7 +717,7 @@ void testWorldAddRemove()
     [[maybe_unused]] const int alive_before = Tracked::alive;
     {
         Swelter::World w;
-        const Swelter::Entity e = w.create(Position{1.f, 2.f}, Tracked{7});
+        const Swelter::Entity e = w.create(Position{ 1.f, 2.f }, Tracked{ 7 });
         debugAssertion(Tracked::alive == alive_before + 1);
 
         // Only Tracked is removed. Together with the next block, both orders of the IDs are covered
@@ -724,7 +725,7 @@ void testWorldAddRemove()
         debugAssertion(Tracked::alive == alive_before);
         debugAssertion(w.get<Position>(e).x == 1.f);
 
-        w.add(e, Tracked{8});
+        w.add(e, Tracked{ 8 });
         debugAssertion(Tracked::alive == alive_before + 1);
         debugAssertion(w.get<Tracked>(e).value == 8 && w.get<Position>(e).y == 2.f);
 
@@ -733,12 +734,12 @@ void testWorldAddRemove()
         debugAssertion(Tracked::alive == alive_before + 1);
         debugAssertion(w.get<Tracked>(e).value == 8);
 
-        w.add(e, Health{1.f});
+        w.add(e, Health{ 1.f });
         debugAssertion(Tracked::alive == alive_before + 1);
         debugAssertion(w.get<Tracked>(e).value == 8);
 
         // Last component of the destination list: the rest of the source must still be destroyed
-        const Swelter::Entity only = w.create(Tracked{9});
+        const Swelter::Entity only = w.create(Tracked{ 9 });
         debugAssertion(Tracked::alive == alive_before + 2);
         w.remove<Tracked>(only);
         debugAssertion(Tracked::alive == alive_before + 1);
@@ -749,16 +750,16 @@ void testWorldAddRemove()
     // Adding a component it already has overwrites the value without moving the entity
     {
         Swelter::World w;
-        const Swelter::Entity e = w.create(Tracked{1}, Position{});
+        const Swelter::Entity e = w.create(Tracked{ 1 }, Position{});
 #ifdef HS_DEBUG_MODE
         const Swelter::ArchetypeId_t arch = w.debugArchetypeOf(e);
         const std::size_t arch_count = w.debugArchetypeCount();
 #endif
-        w.add(e, Tracked{2});
+        w.add(e, Tracked{ 2 });
         debugAssertion(w.get<Tracked>(e).value == 2);
         debugAssertion(Tracked::alive == alive_before + 1);
 
-        Tracked lvalue {3};
+        Tracked lvalue{ 3 };
         w.add(e, lvalue);
         debugAssertion(w.get<Tracked>(e).value == 3 && lvalue.value == 3);
 #ifdef HS_DEBUG_MODE
@@ -779,9 +780,9 @@ void testWorldAddRemove()
     {
         Swelter::World w;
         std::vector<Swelter::Entity> es;
-        for(int i{}; i < 3; ++i)
+        for (int i{}; i < 3; ++i)
         {
-            es.push_back(w.create(Position{static_cast<float>(i), 0.f}, Tracked{i}));
+            es.push_back(w.create(Position{ static_cast<float>(i), 0.f }, Tracked{ i }));
         }
 
         w.remove<Position>(es[0]);
@@ -805,7 +806,7 @@ void testWorldAddRemove()
     // Tags have no column, but they change the archetype
     {
         Swelter::World w;
-        const Swelter::Entity e = w.create(Position{4.f, 5.f});
+        const Swelter::Entity e = w.create(Position{ 4.f, 5.f });
 #ifdef HS_DEBUG_MODE
         const Swelter::ArchetypeId_t no_tag = w.debugArchetypeOf(e);
 #endif
@@ -825,7 +826,7 @@ void testWorldAddRemove()
         // The tag is kept while another component is removed and added
         w.remove<Position>(e);
         debugAssertion(w.has<TPlayer>(e) && !w.has<Position>(e));
-        w.add(e, Position{6.f, 7.f});
+        w.add(e, Position{ 6.f, 7.f });
         debugAssertion(w.has<TPlayer>(e) && w.get<Position>(e).y == 7.f);
 
         w.remove<TPlayer>(e);
@@ -847,12 +848,12 @@ void testWorldAddRemove()
         const Swelter::Entity e = w.create(Position{});
         const Swelter::ArchetypeId_t start = w.debugArchetypeOf(e);
 
-        w.add(e, Health{1.f});
+        w.add(e, Health{ 1.f });
         const std::size_t arch_count = w.debugArchetypeCount();
 
         w.remove<Health>(e);
         debugAssertion(w.debugArchetypeOf(e) == start);
-        w.add(e, Health{2.f});
+        w.add(e, Health{ 2.f });
         w.remove<Health>(e);
         debugAssertion(w.debugArchetypeOf(e) == start);
         debugAssertion(w.debugArchetypeCount() == arch_count);
@@ -864,29 +865,29 @@ void testWorldAddRemove()
         Swelter::World w;
         std::vector<Swelter::Entity> es;
         const std::size_t count = 3000;
-        for(std::size_t i{}; i < count; ++i)
+        for (std::size_t i{}; i < count; ++i)
         {
-            es.push_back(w.create(Position{static_cast<float>(i), 0.f}, Name{longName(i)}));
+            es.push_back(w.create(Position{ static_cast<float>(i), 0.f }, Name{ longName(i) }));
         }
 
         // Every other entity gets a Health: holes in the source, rows appended to the destination
-        for(std::size_t i{}; i < count; i += 2)
+        for (std::size_t i{}; i < count; i += 2)
         {
-            w.add(es[i], Health{static_cast<float>(i)});
+            w.add(es[i], Health{ static_cast<float>(i) });
         }
-        for(std::size_t i{}; i < count; ++i)
+        for (std::size_t i{}; i < count; ++i)
         {
             debugAssertion(w.get<Position>(es[i]).x == static_cast<float>(i));
             debugAssertion(w.get<Name>(es[i]).s == longName(i));
             debugAssertion(w.has<Health>(es[i]) == (i % 2 == 0));
         }
 
-        for(std::size_t i{}; i < count; i += 2)
+        for (std::size_t i{}; i < count; i += 2)
         {
             debugAssertion(w.get<Health>(es[i]).h == static_cast<float>(i));
             w.remove<Health>(es[i]);
         }
-        for(std::size_t i{}; i < count; ++i)
+        for (std::size_t i{}; i < count; ++i)
         {
             debugAssertion(!w.has<Health>(es[i]));
             debugAssertion(w.get<Position>(es[i]).x == static_cast<float>(i));
@@ -902,21 +903,21 @@ void testBundleGraph()
     using Swelter::CmpId_t;
     using Swelter::CmpRegistry;
 
-    [[maybe_unused]] const CmpId_t pos  = CmpRegistry::id<Position>();
-    [[maybe_unused]] const CmpId_t hp   = CmpRegistry::id<Health>();
+    [[maybe_unused]] const CmpId_t pos = CmpRegistry::id<Position>();
+    [[maybe_unused]] const CmpId_t hp = CmpRegistry::id<Health>();
     [[maybe_unused]] const CmpId_t name = CmpRegistry::id<Name>();
-    [[maybe_unused]] const CmpId_t tag  = CmpRegistry::id<TPlayer>();
-    [[maybe_unused]] auto sorted = [](std::vector<CmpId_t> v){ std::ranges::sort(v); return v; };
+    [[maybe_unused]] const CmpId_t tag = CmpRegistry::id<TPlayer>();
+    [[maybe_unused]] auto sorted = [](std::vector<CmpId_t> v) { std::ranges::sort(v); return v; };
 
     // Registry: the id is stable and the stored ids are sorted, whatever the order of the types
     [[maybe_unused]] const Swelter::BundleId_t b_ph = BundleRegistry::id<Position, Health>();
     debugAssertion((BundleRegistry::id<Position, Health>() == b_ph));
-    debugAssertion(BundleRegistry::ids(b_ph) == sorted({pos, hp}));
-    debugAssertion((BundleRegistry::ids(BundleRegistry::id<Health, Position>()) == sorted({pos, hp})));
+    debugAssertion(BundleRegistry::ids(b_ph) == sorted({ pos, hp }));
+    debugAssertion((BundleRegistry::ids(BundleRegistry::id<Health, Position>()) == sorted({ pos, hp })));
     [[maybe_unused]] const Swelter::BundleId_t b_hn = BundleRegistry::id<Health, Name>();
     debugAssertion(b_hn != b_ph);
     [[maybe_unused]] const Swelter::BundleId_t b_pt = BundleRegistry::id<Position, TPlayer>();
-    debugAssertion(BundleRegistry::ids(b_pt) == sorted({pos, tag}));
+    debugAssertion(BundleRegistry::ids(b_pt) == sorted({ pos, tag }));
     [[maybe_unused]] const Swelter::BundleId_t b_empty = BundleRegistry::id<>();
     debugAssertion(BundleRegistry::ids(b_empty).empty());
 
@@ -927,7 +928,7 @@ void testBundleGraph()
     // root + {Position, Health}: one archetype, one bundle edge and nothing else
     const Swelter::ArchetypeId_t pos_hp = w.debugArchetypeWithBundle(root, b_ph);
     debugAssertion(w.debugArchetypeCount() == 2);
-    debugAssertion(w.debugArchetype(pos_hp).ids == sorted({pos, hp}));
+    debugAssertion(w.debugArchetype(pos_hp).ids == sorted({ pos, hp }));
     debugAssertion(w.debugArchetype(root).bundle_add_edges.size() == 1);
     debugAssertion(w.debugArchetype(root).add_edges.empty());               // component edges are untouched
     debugAssertion(w.debugArchetype(pos_hp).bundle_remove_edges.empty());   // no inverse edge
@@ -946,7 +947,7 @@ void testBundleGraph()
     // Several components in a single jump: no intermediate archetypes ({Position, Name} is never created)
     const Swelter::ArchetypeId_t pos_hp_name = w.debugArchetypeWithBundle(only_pos, b_hn);
     debugAssertion(w.debugArchetypeCount() == 4);
-    debugAssertion(w.debugArchetype(pos_hp_name).ids == sorted({pos, hp, name}));
+    debugAssertion(w.debugArchetype(pos_hp_name).ids == sorted({ pos, hp, name }));
 
     // Overlap: {Position} + {Position, Health} == {Position, Health}
     debugAssertion(w.debugArchetypeWithBundle(only_pos, b_ph) == pos_hp);
@@ -1025,12 +1026,12 @@ void testWorldBundles()
     // add with several components: one move, no intermediate archetypes
     {
         Swelter::World w;
-        const Swelter::Entity e = w.create(Position{1.f, 2.f});
+        const Swelter::Entity e = w.create(Position{ 1.f, 2.f });
 #ifdef HS_DEBUG_MODE
         const std::size_t arch_count = w.debugArchetypeCount();
 #endif
-        const Name name {longName(1)};
-        w.add(e, Health{3.f}, name);                // rvalue and const lvalue
+        const Name name{ longName(1) };
+        w.add(e, Health{ 3.f }, name);                // rvalue and const lvalue
         debugAssertion(w.get<Position>(e).x == 1.f && w.get<Position>(e).y == 2.f);
         debugAssertion(w.get<Health>(e).h == 3.f);
         debugAssertion(w.get<Name>(e).s == longName(1) && name.s == longName(1));
@@ -1042,11 +1043,11 @@ void testWorldBundles()
     [[maybe_unused]] const int alive_before = Tracked::alive;
     {
         Swelter::World w;
-        const Swelter::Entity e = w.create(Position{4.f, 5.f}, Tracked{1});
+        const Swelter::Entity e = w.create(Position{ 4.f, 5.f }, Tracked{ 1 });
         debugAssertion(Tracked::alive == alive_before + 1);
 
         // Overlap: Tracked is already there (overwritten), Health is new (constructed)
-        w.add(e, Tracked{5}, Health{2.f});
+        w.add(e, Tracked{ 5 }, Health{ 2.f });
         debugAssertion(Tracked::alive == alive_before + 1);
         debugAssertion(w.get<Tracked>(e).value == 5 && w.get<Health>(e).h == 2.f);
         debugAssertion(w.get<Position>(e).x == 4.f);
@@ -1055,7 +1056,7 @@ void testWorldBundles()
 #ifdef HS_DEBUG_MODE
         const Swelter::ArchetypeId_t arch = w.debugArchetypeOf(e);
 #endif
-        w.add(e, Health{7.f}, Tracked{6});
+        w.add(e, Health{ 7.f }, Tracked{ 6 });
         debugAssertion(w.get<Tracked>(e).value == 6 && w.get<Health>(e).h == 7.f);
         debugAssertion(Tracked::alive == alive_before + 1);
 #ifdef HS_DEBUG_MODE
@@ -1063,12 +1064,12 @@ void testWorldBundles()
 #endif
 
         // Tags in a bundle: a new one changes the archetype, one it already has doesn't
-        w.add(e, TPlayer{}, Name{longName(2)});
+        w.add(e, TPlayer{}, Name{ longName(2) });
         debugAssertion(w.has<TPlayer>(e) && w.get<Name>(e).s == longName(2));
 #ifdef HS_DEBUG_MODE
         const Swelter::ArchetypeId_t with_tag = w.debugArchetypeOf(e);
 #endif
-        w.add(e, TPlayer{}, Health{9.f});
+        w.add(e, TPlayer{}, Health{ 9.f });
         debugAssertion(w.get<Health>(e).h == 9.f);
 #ifdef HS_DEBUG_MODE
         debugAssertion(w.debugArchetypeOf(e) == with_tag);
@@ -1103,7 +1104,7 @@ void testWorldBundles()
 #endif
 
         // And from the root, a whole bundle at once
-        w.add(e, Tracked{3}, Position{8.f, 8.f});
+        w.add(e, Tracked{ 3 }, Position{ 8.f, 8.f });
         debugAssertion(w.get<Tracked>(e).value == 3 && w.get<Position>(e).x == 8.f);
         debugAssertion(Tracked::alive == alive_before + 1);
     }
@@ -1113,12 +1114,12 @@ void testWorldBundles()
     {
         Swelter::World w;
         std::vector<Swelter::Entity> es;
-        for(int i{}; i < 3; ++i)
+        for (int i{}; i < 3; ++i)
         {
-            es.push_back(w.create(Position{static_cast<float>(i), 0.f}, Tracked{i}));
+            es.push_back(w.create(Position{ static_cast<float>(i), 0.f }, Tracked{ i }));
         }
 
-        w.add(es[0], Health{10.f}, Name{longName(10)});
+        w.add(es[0], Health{ 10.f }, Name{ longName(10) });
         debugAssertion(w.get<Tracked>(es[0]).value == 0 && w.get<Name>(es[0]).s == longName(10));
         debugAssertion(w.get<Tracked>(es[2]).value == 2 && w.get<Position>(es[2]).x == 2.f);
         debugAssertion(w.get<Tracked>(es[1]).value == 1 && w.get<Position>(es[1]).x == 1.f);
@@ -1134,34 +1135,34 @@ void testWorldBundles()
         Swelter::World w;
         std::vector<Swelter::Entity> es;
         const std::size_t count = 3000;
-        for(std::size_t i{}; i < count; ++i)
+        for (std::size_t i{}; i < count; ++i)
         {
-            es.push_back(w.create(Name{longName(i)}, Position{static_cast<float>(i), 0.f}));
+            es.push_back(w.create(Name{ longName(i) }, Position{ static_cast<float>(i), 0.f }));
         }
 
-        for(std::size_t i{}; i < count; i += 3)
+        for (std::size_t i{}; i < count; i += 3)
         {
-            w.add(es[i], Health{static_cast<float>(i)}, Tracked{static_cast<int>(i)});
+            w.add(es[i], Health{ static_cast<float>(i) }, Tracked{ static_cast<int>(i) });
         }
         debugAssertion(Tracked::alive == alive_before + static_cast<int>((count + 2) / 3));
-        for(std::size_t i{}; i < count; ++i)
+        for (std::size_t i{}; i < count; ++i)
         {
             debugAssertion(w.get<Position>(es[i]).x == static_cast<float>(i));
             debugAssertion(w.get<Name>(es[i]).s == longName(i));
             debugAssertion(w.has<Tracked>(es[i]) == (i % 3 == 0));
-            if(i % 3 == 0)
+            if (i % 3 == 0)
             {
                 debugAssertion(w.get<Tracked>(es[i]).value == static_cast<int>(i));
                 debugAssertion(w.get<Health>(es[i]).h == static_cast<float>(i));
             }
         }
 
-        for(std::size_t i{}; i < count; i += 3)
+        for (std::size_t i{}; i < count; i += 3)
         {
             w.remove<Tracked, Health>(es[i]);
         }
         debugAssertion(Tracked::alive == alive_before);
-        for(std::size_t i{}; i < count; ++i)
+        for (std::size_t i{}; i < count; ++i)
         {
             debugAssertion(!w.has<Health>(es[i]));
             debugAssertion(w.get<Position>(es[i]).x == static_cast<float>(i));
@@ -1179,14 +1180,14 @@ void testWorldAddNonAssignable()
     [[maybe_unused]] const int alive_before = Fixed::alive;
     {
         Swelter::World w;
-        const Swelter::Entity e = w.create(Position{1.f, 2.f}, Fixed{1});
+        const Swelter::Entity e = w.create(Position{ 1.f, 2.f }, Fixed{ 1 });
         debugAssertion(Fixed::alive == alive_before + 1);
 #ifdef HS_DEBUG_MODE
         const Swelter::ArchetypeId_t arch = w.debugArchetypeOf(e);
 #endif
 
         // rvalue: rebuilt with the new value, without moving the entity
-        w.add(e, Fixed{2});
+        w.add(e, Fixed{ 2 });
         debugAssertion(w.get<Fixed>(e).value == 2);
         debugAssertion(Fixed::alive == alive_before + 1);
 #ifdef HS_DEBUG_MODE
@@ -1194,20 +1195,20 @@ void testWorldAddNonAssignable()
 #endif
 
         // lvalue: copied, the original is untouched
-        const Fixed f {3};
+        const Fixed f{ 3 };
         w.add(e, f);
         debugAssertion(w.get<Fixed>(e).value == 3 && f.value == 3);
         debugAssertion(Fixed::alive == alive_before + 2);
 
         // Overlapping bundle: Fixed is rebuilt, Health is constructed, Position keeps its value
-        w.add(e, Fixed{4}, Health{5.f});
+        w.add(e, Fixed{ 4 }, Health{ 5.f });
         debugAssertion(w.get<Fixed>(e).value == 4 && w.get<Health>(e).h == 5.f);
         debugAssertion(w.get<Position>(e).x == 1.f);
         debugAssertion(Fixed::alive == alive_before + 2);
 
         // A new Fixed in an entity without it is just constructed
         const Swelter::Entity other = w.create(Position{});
-        w.add(other, Fixed{6});
+        w.add(other, Fixed{ 6 });
         debugAssertion(w.get<Fixed>(other).value == 6);
         debugAssertion(Fixed::alive == alive_before + 3);
 
@@ -1233,19 +1234,19 @@ void testFilter()
     compileTimeAssertion(is_same_v<Filter_t<>, Typelist<>>);
 
     // Only data terms: everything is kept, in the same order
-    compileTimeAssertion(is_same_v<Filter_t<double>,             Typelist<double>>);
-    compileTimeAssertion(is_same_v<Filter_t<int, double>,        Typelist<int, double>>);
+    compileTimeAssertion(is_same_v<Filter_t<double>, Typelist<double>>);
+    compileTimeAssertion(is_same_v<Filter_t<int, double>, Typelist<int, double>>);
     compileTimeAssertion(is_same_v<Filter_t<float, int, double>, Typelist<float, int, double>>);
-    compileTimeAssertion(is_same_v<Filter_t<Health, Position>,   Typelist<Health, Position>>);
+    compileTimeAssertion(is_same_v<Filter_t<Health, Position>, Typelist<Health, Position>>);
 
     // Only filters: nothing is kept
-    compileTimeAssertion(is_same_v<Filter_t<With<TPlayer>>,                     Typelist<>>);
-    compileTimeAssertion(is_same_v<Filter_t<Without<TPlayer>>,                  Typelist<>>);
-    compileTimeAssertion(is_same_v<Filter_t<With<TPlayer>, Without<Position>>,  Typelist<>>);
+    compileTimeAssertion(is_same_v<Filter_t<With<TPlayer>>, Typelist<>>);
+    compileTimeAssertion(is_same_v<Filter_t<Without<TPlayer>>, Typelist<>>);
+    compileTimeAssertion(is_same_v<Filter_t<With<TPlayer>, Without<Position>>, Typelist<>>);
 
     // Filters at the start, in the middle and at the end
-    compileTimeAssertion(is_same_v<Filter_t<With<TPlayer>, Position>,     Typelist<Position>>);
-    compileTimeAssertion(is_same_v<Filter_t<Position, Without<TPlayer>>,  Typelist<Position>>);
+    compileTimeAssertion(is_same_v<Filter_t<With<TPlayer>, Position>, Typelist<Position>>);
+    compileTimeAssertion(is_same_v<Filter_t<Position, Without<TPlayer>>, Typelist<Position>>);
     compileTimeAssertion(is_same_v<Filter_t<Position, With<TPlayer>, Health>, Typelist<Position, Health>>);
 
     // Mixed: order and const are kept, so read and write terms can be told apart later
@@ -1266,20 +1267,20 @@ void testBaseT()
     using MP::is_same_v;
 
     // Plain types
-    compileTimeAssertion(is_same_v<base_t<Position>,          Position>);
-    compileTimeAssertion(is_same_v<base_t<const Position>,    Position>);
+    compileTimeAssertion(is_same_v<base_t<Position>, Position>);
+    compileTimeAssertion(is_same_v<base_t<const Position>, Position>);
     compileTimeAssertion(is_same_v<base_t<volatile Position>, Position>);
-    compileTimeAssertion(is_same_v<base_t<Position&>,         Position>);
-    compileTimeAssertion(is_same_v<base_t<const Position&>,   Position>);
-    compileTimeAssertion(is_same_v<base_t<Position&&>,        Position>);
+    compileTimeAssertion(is_same_v<base_t<Position&>, Position>);
+    compileTimeAssertion(is_same_v<base_t<const Position&>, Position>);
+    compileTimeAssertion(is_same_v<base_t<Position&&>, Position>);
 
     // With / Without
-    compileTimeAssertion(is_same_v<base_t<With<TPlayer>>,          TPlayer>);
-    compileTimeAssertion(is_same_v<base_t<Without<TPlayer>>,       TPlayer>);
-    compileTimeAssertion(is_same_v<base_t<With<Position>>,         Position>);
+    compileTimeAssertion(is_same_v<base_t<With<TPlayer>>, TPlayer>);
+    compileTimeAssertion(is_same_v<base_t<Without<TPlayer>>, TPlayer>);
+    compileTimeAssertion(is_same_v<base_t<With<Position>>, Position>);
 
     // With / Without of a cv-qualified type: the wrapped type is cleaned too
-    compileTimeAssertion(is_same_v<base_t<With<const Position>>,    Position>);
+    compileTimeAssertion(is_same_v<base_t<With<const Position>>, Position>);
     compileTimeAssertion(is_same_v<base_t<Without<const Position>>, Position>);
 
     // So the uniqueness check catches contradictions written with different spellings
@@ -1287,7 +1288,7 @@ void testBaseT()
     compileTimeAssertion(!MP::is_unique_v<base_t<Position>, base_t<Without<Position>>>);
     compileTimeAssertion(!MP::is_unique_v<base_t<Position>, base_t<With<const Position>>>);
     compileTimeAssertion(!MP::is_unique_v<base_t<With<TPlayer>>, base_t<Without<TPlayer>>>);
-    compileTimeAssertion( MP::is_unique_v<base_t<Position>, base_t<const Health>, base_t<With<TPlayer>>>);
+    compileTimeAssertion(MP::is_unique_v<base_t<Position>, base_t<const Health>, base_t<With<TPlayer>>>);
 }
 
 #ifdef HS_DEBUG_MODE
@@ -1295,9 +1296,9 @@ void testBaseT()
 template<typename Q>
 std::size_t matchedIndex(const Q& q, const Swelter::World& w, const Swelter::ArchetypeId_t id)
 {
-    for(std::size_t i{}; i < q.debugMatchedCount(); ++i)
+    for (std::size_t i{}; i < q.debugMatchedCount(); ++i)
     {
-        if(&q.debugMatchedArchetype(i) == &w.debugArchetype(id))
+        if (&q.debugMatchedArchetype(i) == &w.debugArchetype(id))
         {
             return i;
         }
@@ -1341,18 +1342,18 @@ void testQueryMatch()
     using MP::Without;
 
     Swelter::World w;
-    const Swelter::Entity e_p   = w.create(Position{1.f, 2.f});
-    const Swelter::Entity e_ph  = w.create(Position{}, Health{});
+    const Swelter::Entity e_p = w.create(Position{ 1.f, 2.f });
+    const Swelter::Entity e_ph = w.create(Position{}, Health{});
     const Swelter::Entity e_pht = w.create(Position{}, Health{}, TPlayer{});
-    const Swelter::Entity e_phn = w.create(Position{}, Health{}, Name{"a"});
-    const Swelter::Entity e_h   = w.create(Health{});
+    const Swelter::Entity e_phn = w.create(Position{}, Health{}, Name{ "a" });
+    const Swelter::Entity e_h = w.create(Health{});
 
-    const Swelter::ArchetypeId_t a_p   = w.debugArchetypeOf(e_p);
-    const Swelter::ArchetypeId_t a_ph  = w.debugArchetypeOf(e_ph);
+    const Swelter::ArchetypeId_t a_p = w.debugArchetypeOf(e_p);
+    const Swelter::ArchetypeId_t a_ph = w.debugArchetypeOf(e_ph);
     const Swelter::ArchetypeId_t a_pht = w.debugArchetypeOf(e_pht);
     const Swelter::ArchetypeId_t a_phn = w.debugArchetypeOf(e_phn);
-    const Swelter::ArchetypeId_t a_h   = w.debugArchetypeOf(e_h);
-    const Swelter::ArchetypeId_t root  = Swelter::World::ROOT_ARCHETYPE;
+    const Swelter::ArchetypeId_t a_h = w.debugArchetypeOf(e_h);
+    const Swelter::ArchetypeId_t root = Swelter::World::ROOT_ARCHETYPE;
 
     // Root + the 5 created ones: create goes straight from the root, without intermediate archetypes
     debugAssertion(w.debugArchetypeCount() == 6);
@@ -1361,12 +1362,12 @@ void testQueryMatch()
     {
         auto q = w.query<Position>();
         debugAssertion(q.debugMatchedCount() == 4);
-        debugAssertion(matchedIndex(q, w, a_p)   != SIZE_MAX);
-        debugAssertion(matchedIndex(q, w, a_ph)  != SIZE_MAX);
+        debugAssertion(matchedIndex(q, w, a_p) != SIZE_MAX);
+        debugAssertion(matchedIndex(q, w, a_ph) != SIZE_MAX);
         debugAssertion(matchedIndex(q, w, a_pht) != SIZE_MAX);
         debugAssertion(matchedIndex(q, w, a_phn) != SIZE_MAX);
-        debugAssertion(matchedIndex(q, w, a_h)   == SIZE_MAX);
-        debugAssertion(matchedIndex(q, w, root)  == SIZE_MAX);
+        debugAssertion(matchedIndex(q, w, a_h) == SIZE_MAX);
+        debugAssertion(matchedIndex(q, w, root) == SIZE_MAX);
     }
 
     // Several required terms
@@ -1409,7 +1410,7 @@ void testQueryMatch()
     {
         auto q = w.query<Without<Name>>();
         debugAssertion(q.debugMatchedCount() == 5);
-        debugAssertion(matchedIndex(q, w, root)  != SIZE_MAX);
+        debugAssertion(matchedIndex(q, w, root) != SIZE_MAX);
         debugAssertion(matchedIndex(q, w, a_phn) == SIZE_MAX);
     }
 
@@ -1428,8 +1429,8 @@ void testQueryColumns()
     using MP::With;
 
     Swelter::World w;
-    const Swelter::Entity e0 = w.create(Position{1.f, 2.f}, Health{3.f}, Name{"x"}, TPlayer{});
-    const Swelter::Entity e1 = w.create(Position{4.f, 5.f}, Health{6.f}, Name{"y"}, TPlayer{});
+    const Swelter::Entity e0 = w.create(Position{ 1.f, 2.f }, Health{ 3.f }, Name{ "x" }, TPlayer{});
+    const Swelter::Entity e1 = w.create(Position{ 4.f, 5.f }, Health{ 6.f }, Name{ "y" }, TPlayer{});
     const Swelter::ArchetypeId_t id = w.debugArchetypeOf(e0);
     const Swelter::Archetype& arch = w.debugArchetype(id);
 
@@ -1467,7 +1468,7 @@ void testQueryColumns()
 
     // The same query in another archetype resolves other columns
     {
-        const Swelter::Entity e2 = w.create(Health{7.f}, Position{8.f, 9.f});
+        const Swelter::Entity e2 = w.create(Health{ 7.f }, Position{ 8.f, 9.f });
         auto q = w.query<Health, Position>();
         const Swelter::ArchetypeId_t id2 = w.debugArchetypeOf(e2);
         const Swelter::Archetype& arch2 = w.debugArchetype(id2);
@@ -1524,7 +1525,7 @@ void testQueryIncremental()
     debugAssertion(q.debugMatchedCount() == 2);
 
     // Archetypes created by add and remove are found too
-    w.add(a, Name{"n"});
+    w.add(a, Name{ "n" });
     q.debugUpdate();
     debugAssertion(q.debugMatchedCount() == 3);
     debugAssertion(matchedIndex(q, w, w.debugArchetypeOf(a)) == 2);
@@ -1542,7 +1543,7 @@ void testQueryIncremental()
     // A query created later sees every archetype at once, in the same order
     auto q_late = w.query<Position, With<TPlayer>>();
     debugAssertion(q_late.debugMatchedCount() == 3);
-    for(std::size_t i{}; i < 3; ++i)
+    for (std::size_t i{}; i < 3; ++i)
     {
         debugAssertion(&q_late.debugMatchedArchetype(i) == &q.debugMatchedArchetype(i));
     }
@@ -1564,13 +1565,13 @@ void testQueryEachChunk()
         w.create(Position{}, Health{});
 
         auto q = w.query<Position, Health>();
-        std::size_t visited {0};
-        std::size_t calls {0};
+        std::size_t visited{ 0 };
+        std::size_t calls{ 0 };
         q.eachChunk([&](std::span<const Entity> es, [[maybe_unused]] std::span<Position> pos, [[maybe_unused]] std::span<Health> hp) {
             debugAssertion(!es.empty() && pos.size() == es.size() && hp.size() == es.size());
             visited += es.size();
             ++calls;
-        });
+            });
         debugAssertion(visited == 3 && calls == 1);
     }
 
@@ -1580,54 +1581,54 @@ void testQueryEachChunk()
         w.create(Position{}, Health{}, TPlayer{});
 
         auto q = w.query<const Health, With<TPlayer>, Position>();
-        std::size_t calls {0};
+        std::size_t calls{ 0 };
         q.eachChunk([&](auto es, auto hp, auto pos) {
-            compileTimeAssertion(std::is_same_v<decltype(es),  std::span<const Entity>>);
-            compileTimeAssertion(std::is_same_v<decltype(hp),  std::span<const Health>>);
+            compileTimeAssertion(std::is_same_v<decltype(es), std::span<const Entity>>);
+            compileTimeAssertion(std::is_same_v<decltype(hp), std::span<const Health>>);
             compileTimeAssertion(std::is_same_v<decltype(pos), std::span<Position>>);
             ++calls;
-        });
+            });
         debugAssertion(calls == 1);
     }
 
     // Row i of every span belongs to entity es[i], also when the query order is the reverse of the IDs
     {
         Swelter::World w;
-        for(int i{}; i < 10; ++i)
+        for (int i{}; i < 10; ++i)
         {
-            w.create(Position{static_cast<float>(i), 0.f}, Health{static_cast<float>(100 + i)});
+            w.create(Position{ static_cast<float>(i), 0.f }, Health{ static_cast<float>(100 + i) });
         }
 
         auto check = [&](std::span<const Entity> es, [[maybe_unused]] std::span<Health> hp, [[maybe_unused]] std::span<Position> pos) {
-            for(std::size_t i{}; i < es.size(); ++i)
+            for (std::size_t i{}; i < es.size(); ++i)
             {
                 debugAssertion(&hp[i] == &w.get<Health>(es[i]));
                 debugAssertion(&pos[i] == &w.get<Position>(es[i]));
                 debugAssertion(hp[i].h == pos[i].x + 100.f);
             }
-        };
+            };
         auto q_hp = w.query<Health, Position>();
         q_hp.eachChunk(check);
 
         auto q_ph = w.query<Position, Health>();
         q_ph.eachChunk([&](std::span<const Entity> es, std::span<Position> pos, std::span<Health> hp) {
             check(es, hp, pos);
-        });
+            });
     }
 
     // Writes through a span are seen later with get, and const terms are read correctly
     {
         Swelter::World w;
-        [[maybe_unused]] const Entity a = w.create(Position{1.f, 1.f}, Health{10.f});
-        [[maybe_unused]] const Entity b = w.create(Position{2.f, 2.f}, Health{20.f});
+        [[maybe_unused]] const Entity a = w.create(Position{ 1.f, 1.f }, Health{ 10.f });
+        [[maybe_unused]] const Entity b = w.create(Position{ 2.f, 2.f }, Health{ 20.f });
 
         auto q = w.query<Position, const Health>();
         q.eachChunk([](std::span<const Entity> es, std::span<Position> pos, std::span<const Health> hp) {
-            for(std::size_t i{}; i < es.size(); ++i)
+            for (std::size_t i{}; i < es.size(); ++i)
             {
                 pos[i].x += hp[i].h;
             }
-        });
+            });
         debugAssertion(w.get<Position>(a).x == 11.f && w.get<Position>(a).y == 1.f);
         debugAssertion(w.get<Position>(b).x == 22.f && w.get<Health>(b).h == 20.f);
     }
@@ -1635,42 +1636,42 @@ void testQueryEachChunk()
     // Several archetypes and several chunks: each matching entity is visited exactly once
     {
         Swelter::World w;
-        constexpr std::size_t N_PH  = 3000;
+        constexpr std::size_t N_PH = 3000;
         constexpr std::size_t N_PHT = 3000;
         constexpr std::size_t N_PHN = 500;
-        constexpr std::size_t N_P   = 1000;   // doesn't match: no Health
+        constexpr std::size_t N_P = 1000;   // doesn't match: no Health
 
         std::vector<Entity> matching;
-        for(std::size_t i{}; i < N_PH; ++i)  matching.push_back(w.create(Position{}, Health{1.f}));
-        for(std::size_t i{}; i < N_PHT; ++i) matching.push_back(w.create(Position{}, Health{1.f}, TPlayer{}));
-        for(std::size_t i{}; i < N_PHN; ++i) matching.push_back(w.create(Position{}, Health{1.f}, Name{"n"}));
-        for(std::size_t i{}; i < N_P; ++i)   w.create(Position{});
+        for (std::size_t i{}; i < N_PH; ++i)  matching.push_back(w.create(Position{}, Health{ 1.f }));
+        for (std::size_t i{}; i < N_PHT; ++i) matching.push_back(w.create(Position{}, Health{ 1.f }, TPlayer{}));
+        for (std::size_t i{}; i < N_PHN; ++i) matching.push_back(w.create(Position{}, Health{ 1.f }, Name{ "n" }));
+        for (std::size_t i{}; i < N_P; ++i)   w.create(Position{});
 
         std::vector<int> seen;
-        std::size_t calls {0};
+        std::size_t calls{ 0 };
         auto q = w.query<Position, const Health>();
         q.eachChunk([&](std::span<const Entity> es, std::span<Position>, [[maybe_unused]] std::span<const Health> hp) {
             ++calls;
-            for(std::size_t i{}; i < es.size(); ++i)
+            for (std::size_t i{}; i < es.size(); ++i)
             {
-                if(es[i].index >= seen.size()) seen.resize(es[i].index + 1, 0);
+                if (es[i].index >= seen.size()) seen.resize(es[i].index + 1, 0);
                 ++seen[es[i].index];
                 debugAssertion(hp[i].h == 1.f);
             }
-        });
+            });
 
         // 3000 entities don't fit in one chunk, so there are more calls than archetypes
         debugAssertion(calls > 3);
-        for([[maybe_unused]] const Entity e : matching)
+        for ([[maybe_unused]] const Entity e : matching)
         {
             debugAssertion(e.index < seen.size() && seen[e.index] == 1);
         }
-        [[maybe_unused]] std::size_t total {0};
-        for(const int s : seen) total += static_cast<std::size_t>(s);
+        [[maybe_unused]] std::size_t total{ 0 };
+        for (const int s : seen) total += static_cast<std::size_t>(s);
         debugAssertion(total == N_PH + N_PHT + N_PHN);
 
         // With a Without, the excluded archetype is skipped
-        std::size_t visited {0};
+        std::size_t visited{ 0 };
         auto q_without = w.query<const Position, Without<TPlayer>>();
         q_without.eachChunk([&](std::span<const Entity> es, std::span<const Position>) { visited += es.size(); });
         debugAssertion(visited == N_PH + N_PHN + N_P);
@@ -1679,14 +1680,14 @@ void testQueryEachChunk()
     // Empty archetypes are skipped: no call with zero entities
     {
         Swelter::World w;
-        const Entity a = w.create(Position{}, Name{"a"});
-        const Entity b = w.create(Position{}, Name{"b"}, TPlayer{});
+        const Entity a = w.create(Position{}, Name{ "a" });
+        const Entity b = w.create(Position{}, Name{ "b" }, TPlayer{});
 
         auto q = w.query<Position, With<Name>>();
         w.destroy(a);
         w.remove<Name>(b);
 
-        std::size_t calls {0};
+        std::size_t calls{ 0 };
         q.eachChunk([&](std::span<const Entity>, std::span<Position>) { ++calls; });
         debugAssertion(calls == 0);
 #ifdef HS_DEBUG_MODE
@@ -1703,7 +1704,7 @@ void testQueryEachChunk()
         w.create(Position{});
 
         auto q = w.query<With<TPlayer>>();
-        std::size_t visited {0};
+        std::size_t visited{ 0 };
         q.eachChunk([&](std::span<const Entity> es) { visited += es.size(); });
         debugAssertion(visited == 2);
     }
@@ -1715,7 +1716,7 @@ void testQueryEachChunk()
         w.create(Position{});
         w.create(Position{}, Health{});
 
-        std::size_t visited {0};
+        std::size_t visited{ 0 };
         q.eachChunk([&](std::span<const Entity> es, std::span<Position>) { visited += es.size(); });
         debugAssertion(visited == 2);
 
@@ -1736,15 +1737,15 @@ void testQueryEach()
     // Without entity: writes through the references are seen later with get
     {
         Swelter::World w;
-        [[maybe_unused]] const Entity a = w.create(Position{1.f, 1.f}, Health{10.f});
-        [[maybe_unused]] const Entity b = w.create(Position{2.f, 2.f}, Health{20.f});
+        [[maybe_unused]] const Entity a = w.create(Position{ 1.f, 1.f }, Health{ 10.f });
+        [[maybe_unused]] const Entity b = w.create(Position{ 2.f, 2.f }, Health{ 20.f });
 
         auto q = w.query<Position, const Health>();
-        std::size_t calls {0};
+        std::size_t calls{ 0 };
         q.each([&](Position& p, const Health& h) {
             p.x += h.h;
             ++calls;
-        });
+            });
         debugAssertion(calls == 2);
         debugAssertion(w.get<Position>(a).x == 11.f && w.get<Position>(a).y == 1.f);
         debugAssertion(w.get<Position>(b).x == 22.f && w.get<Health>(b).h == 20.f);
@@ -1753,46 +1754,46 @@ void testQueryEach()
     // With entity: the references are the components of that entity, taken as Entity or const Entity&
     {
         Swelter::World w;
-        for(int i{}; i < 10; ++i)
+        for (int i{}; i < 10; ++i)
         {
-            w.create(Position{static_cast<float>(i), 0.f}, Health{static_cast<float>(100 + i)});
+            w.create(Position{ static_cast<float>(i), 0.f }, Health{ static_cast<float>(100 + i) });
         }
 
         auto q = w.query<Position, const Health>();
-        std::size_t calls {0};
+        std::size_t calls{ 0 };
         q.each([&]([[maybe_unused]] Entity e, [[maybe_unused]] Position& p, [[maybe_unused]] const Health& h) {
             debugAssertion(&p == &w.get<Position>(e) && &h == &w.get<Health>(e));
             debugAssertion(h.h == p.x + 100.f);
             ++calls;
-        });
+            });
         debugAssertion(calls == 10);
 
         calls = 0;
         q.each([&]([[maybe_unused]] const Entity& e, [[maybe_unused]] Position& p, const Health&) {
             debugAssertion(&p == &w.get<Position>(e));
             ++calls;
-        });
+            });
         debugAssertion(calls == 10);
     }
 
     // The arguments follow the order of the query, also when it is the reverse of the IDs
     {
         Swelter::World w;
-        for(int i{}; i < 10; ++i)
+        for (int i{}; i < 10; ++i)
         {
-            w.create(Position{static_cast<float>(i), 0.f}, Health{static_cast<float>(100 + i)});
+            w.create(Position{ static_cast<float>(i), 0.f }, Health{ static_cast<float>(100 + i) });
         }
 
         auto q_hp = w.query<Health, Position>();
         q_hp.each([&]([[maybe_unused]] Entity e, [[maybe_unused]] Health& h, [[maybe_unused]] Position& p) {
             debugAssertion(&h == &w.get<Health>(e) && &p == &w.get<Position>(e));
             debugAssertion(h.h == p.x + 100.f);
-        });
+            });
 
         auto q_ph = w.query<Position, Health>();
         q_ph.each([&]([[maybe_unused]] Entity e, [[maybe_unused]] Position& p, [[maybe_unused]] Health& h) {
             debugAssertion(&h == &w.get<Health>(e) && &p == &w.get<Position>(e));
-        });
+            });
     }
 
     // Reference types: T gives T&, const T gives const T&, and With adds no argument
@@ -1801,12 +1802,12 @@ void testQueryEach()
         w.create(Position{}, Health{}, TPlayer{});
 
         auto q = w.query<const Health, With<TPlayer>, Position>();
-        std::size_t calls {0};
+        std::size_t calls{ 0 };
         q.each([&](auto& h, auto& p) {
             compileTimeAssertion(std::is_same_v<decltype(h), const Health&>);
             compileTimeAssertion(std::is_same_v<decltype(p), Position&>);
             ++calls;
-        });
+            });
         debugAssertion(calls == 1);
 
         // Must not compile: a const term can't be taken as a non-const reference
@@ -1818,39 +1819,39 @@ void testQueryEach()
     // Several archetypes and chunks: each matching entity once, the same entities as eachChunk
     {
         Swelter::World w;
-        constexpr std::size_t N_PH  = 3000;
+        constexpr std::size_t N_PH = 3000;
         constexpr std::size_t N_PHT = 3000;
         constexpr std::size_t N_PHN = 500;
-        constexpr std::size_t N_P   = 1000;   // doesn't match: no Health
+        constexpr std::size_t N_P = 1000;   // doesn't match: no Health
 
         std::vector<Entity> matching;
-        for(std::size_t i{}; i < N_PH; ++i)  matching.push_back(w.create(Position{}, Health{1.f}));
-        for(std::size_t i{}; i < N_PHT; ++i) matching.push_back(w.create(Position{}, Health{1.f}, TPlayer{}));
-        for(std::size_t i{}; i < N_PHN; ++i) matching.push_back(w.create(Position{}, Health{1.f}, Name{"n"}));
-        for(std::size_t i{}; i < N_P; ++i)   w.create(Position{});
+        for (std::size_t i{}; i < N_PH; ++i)  matching.push_back(w.create(Position{}, Health{ 1.f }));
+        for (std::size_t i{}; i < N_PHT; ++i) matching.push_back(w.create(Position{}, Health{ 1.f }, TPlayer{}));
+        for (std::size_t i{}; i < N_PHN; ++i) matching.push_back(w.create(Position{}, Health{ 1.f }, Name{ "n" }));
+        for (std::size_t i{}; i < N_P; ++i)   w.create(Position{});
 
         auto q = w.query<Position, const Health>();
 
         std::vector<int> seen;
         q.each([&](Entity e, Position&, [[maybe_unused]] const Health& h) {
-            if(e.index >= seen.size()) seen.resize(e.index + 1, 0);
+            if (e.index >= seen.size()) seen.resize(e.index + 1, 0);
             ++seen[e.index];
             debugAssertion(h.h == 1.f);
-        });
-        for([[maybe_unused]] const Entity e : matching)
+            });
+        for ([[maybe_unused]] const Entity e : matching)
         {
             debugAssertion(e.index < seen.size() && seen[e.index] == 1);
         }
 
         // Same count as eachChunk and as each without entity
-        std::size_t by_each {0};
-        std::size_t by_chunk {0};
+        std::size_t by_each{ 0 };
+        std::size_t by_chunk{ 0 };
         q.each([&](Position&, const Health&) { ++by_each; });
         q.eachChunk([&](std::span<const Entity> es, std::span<Position>, std::span<const Health>) { by_chunk += es.size(); });
         debugAssertion(by_each == N_PH + N_PHT + N_PHN && by_chunk == by_each);
 
         // With a Without
-        std::size_t visited {0};
+        std::size_t visited{ 0 };
         auto q_without = w.query<const Position, Without<TPlayer>>();
         q_without.each([&](const Position&) { ++visited; });
         debugAssertion(visited == N_PH + N_PHN + N_P);
@@ -1864,14 +1865,14 @@ void testQueryEach()
         w.create(Position{});
 
         auto q = w.query<With<TPlayer>>();
-        std::size_t with_entity {0};
+        std::size_t with_entity{ 0 };
         q.each([&]([[maybe_unused]] Entity e) {
             debugAssertion(e == a || e == b);
             ++with_entity;
-        });
+            });
         debugAssertion(with_entity == 2);
 
-        std::size_t without_entity {0};
+        std::size_t without_entity{ 0 };
         q.each([&]() { ++without_entity; });
         debugAssertion(without_entity == 2);
     }
@@ -1881,16 +1882,16 @@ void testQueryEach()
         Swelter::World w;
         auto q = w.query<Position>();
 
-        const Entity a = w.create(Position{}, Name{"a"});
+        const Entity a = w.create(Position{}, Name{ "a" });
         w.create(Position{});
         w.destroy(a);
 
-        std::size_t calls {0};
+        std::size_t calls{ 0 };
         q.each([&](Position&) { ++calls; });
         debugAssertion(calls == 1);
     }
 
-    
+
 }
 
 void testQueryTerms()
@@ -1923,16 +1924,16 @@ void testQueryEdgeCases()
         Swelter::World w;
         [[maybe_unused]] const Entity a = w.create();
         [[maybe_unused]] const Entity b = w.create();
-        w.create(Name{"n"});
+        w.create(Name{ "n" });
         w.create(Position{});
 
         auto q = w.query<Without<Name>>();
-        std::size_t visited {0};
-        std::size_t roots {0};
+        std::size_t visited{ 0 };
+        std::size_t roots{ 0 };
         q.each([&](Entity e) {
             ++visited;
-            if(e == a || e == b) ++roots;
-        });
+            if (e == a || e == b) ++roots;
+            });
         // a, b and the one with Position
         debugAssertion(visited == 3 && roots == 2);
 
@@ -1952,15 +1953,15 @@ void testQueryEdgeCases()
         w.create(Position{});
 
         [[maybe_unused]] auto count = [](auto& q) {
-            std::size_t n {0};
+            std::size_t n{ 0 };
             q.each([&](const Position&) { ++n; });
             return n;
-        };
+            };
 
-        auto q_with       = w.query<const Position, With<TPlayer>>();
-        auto q_with_c     = w.query<const Position, With<const TPlayer>>();
-        auto q_without    = w.query<const Position, Without<Health>>();
-        auto q_without_c  = w.query<const Position, Without<const Health>>();
+        auto q_with = w.query<const Position, With<TPlayer>>();
+        auto q_with_c = w.query<const Position, With<const TPlayer>>();
+        auto q_without = w.query<const Position, Without<Health>>();
+        auto q_without_c = w.query<const Position, Without<const Health>>();
         debugAssertion(count(q_with) == 1 && count(q_with_c) == 1);
         debugAssertion(count(q_without) == 2 && count(q_without_c) == 2);
 #ifdef HS_DEBUG_MODE
@@ -1979,19 +1980,19 @@ void testQueryEdgeCases()
         auto q = w.query<Position, Without<NeverUsed>>();
         debugAssertion(Swelter::CmpRegistry::count() == registered + 1);
 
-        std::size_t visited {0};
+        std::size_t visited{ 0 };
         q.each([&](Position&) { ++visited; });
         debugAssertion(visited == 2);
 
         // And an entity that does have it is excluded from then on
-        w.create(Position{}, NeverUsed{1});
+        w.create(Position{}, NeverUsed{ 1 });
         visited = 0;
         q.each([&](Position&) { ++visited; });
         debugAssertion(visited == 2);
 
         // A query that requires it only sees that one
         auto q_req = w.query<const NeverUsed>();
-        std::size_t req {0};
+        std::size_t req{ 0 };
         q_req.each([&]([[maybe_unused]] const NeverUsed& n) { debugAssertion(n.v == 1); ++req; });
         debugAssertion(req == 1);
     }
@@ -2021,7 +2022,7 @@ void testCommandArena()
     // Alignment: every power of two up to BLOCK_ALIGN, mixed with odd sizes so the cursor is never aligned by chance
     {
         CommandArena arena;
-        for(std::size_t align {1}; align <= BLOCK_ALIGN; align *= 2)
+        for (std::size_t align{ 1 }; align <= BLOCK_ALIGN; align *= 2)
         {
             [[maybe_unused]] void* odd = arena.allocate(3, 1);
             [[maybe_unused]] void* p = arena.allocate(5, align);
@@ -2036,16 +2037,16 @@ void testCommandArena()
         CommandArena arena;
         struct Range { std::uintptr_t begin; std::uintptr_t end; };
         std::vector<Range> ranges;
-        const std::size_t sizes[]  {1, 7, 16, 3, 64, 100, 8, 13};
-        const std::size_t aligns[] {1, 1, 16, 2, 64,   8, 8,  4};
-        for(std::size_t i{}; i < 200; ++i)
+        const std::size_t sizes[]{ 1, 7, 16, 3, 64, 100, 8, 13 };
+        const std::size_t aligns[]{ 1, 1, 16, 2, 64,   8, 8,  4 };
+        for (std::size_t i{}; i < 200; ++i)
         {
             const std::size_t size = sizes[i % std::size(sizes)];
             const void* p = arena.allocate(size, aligns[i % std::size(aligns)]);
-            ranges.push_back({addr(p), addr(p) + size});
+            ranges.push_back({ addr(p), addr(p) + size });
         }
         std::ranges::sort(ranges, {}, &Range::begin);
-        for(std::size_t i{1}; i < ranges.size(); ++i)
+        for (std::size_t i{ 1 }; i < ranges.size(); ++i)
         {
             debugAssertion(ranges[i - 1].end <= ranges[i].begin);
         }
@@ -2067,16 +2068,16 @@ void testCommandArena()
         CommandArena arena;
         constexpr std::size_t SIZE = 100;
         std::vector<std::byte*> values;
-        while(arena.debugBlockCount() < 3)
+        while (arena.debugBlockCount() < 3)
         {
             auto* p = static_cast<std::byte*>(arena.allocate(SIZE, 4));
             std::memset(p, static_cast<int>(values.size() % 256), SIZE);
             values.push_back(p);
         }
         debugAssertion(values.size() > 2 * (BLOCK_SIZE / SIZE));
-        for(std::size_t i{}; i < values.size(); ++i)
+        for (std::size_t i{}; i < values.size(); ++i)
         {
-            for(std::size_t b{}; b < SIZE; ++b)
+            for (std::size_t b{}; b < SIZE; ++b)
             {
                 debugAssertion(values[i][b] == static_cast<std::byte>(i % 256));
             }
@@ -2088,17 +2089,17 @@ void testCommandArena()
         CommandArena arena;
         auto run = [&]() {
             std::vector<void*> ptrs;
-            for(std::size_t i{}; i < 1000; ++i)
+            for (std::size_t i{}; i < 1000; ++i)
             {
                 ptrs.push_back(arena.allocate(24 + (i % 5) * 8, 8));
             }
             return ptrs;
-        };
+            };
         const std::vector<void*> first = run();
         [[maybe_unused]] const std::size_t blocks = arena.debugBlockCount();
         debugAssertion(blocks > 1);
 
-        for(int frame{}; frame < 3; ++frame)
+        for (int frame{}; frame < 3; ++frame)
         {
             arena.clear();
             [[maybe_unused]] const std::vector<void*> again = run();
@@ -2113,7 +2114,7 @@ void testCommandArena()
         auto* small = std::construct_at(static_cast<std::string*>(arena.allocate(sizeof(std::string), alignof(std::string))), "hola");
         auto* large = std::construct_at(static_cast<std::string*>(arena.allocate(sizeof(std::string), alignof(std::string))), longName(7));
 
-        while(arena.debugBlockCount() < 4)
+        while (arena.debugBlockCount() < 4)
         {
             arena.allocate(512, 8);
         }
@@ -2144,7 +2145,7 @@ void testCommandArena()
     // A moved-from arena is like a new one and can be used again, even if it was past its first block
     {
         CommandArena a;
-        while(a.debugBlockCount() < 3)
+        while (a.debugBlockCount() < 3)
         {
             a.allocate(512, 8);
         }
@@ -2158,6 +2159,488 @@ void testCommandArena()
         debugAssertion(addr(q) == addr(p) + 16);
     }
 #endif
+}
+
+// CommandBuffer: each operation on its own. Nothing changes in the world until apply()
+void testCommandBufferOperations()
+{
+    using Swelter::Entity;
+
+    // create: the id is reserved at once, the entity gets its row in apply()
+    {
+        Swelter::World w;
+        Swelter::CommandBuffer cb(w);
+
+        [[maybe_unused]] const Entity e = cb.create(Position{ 1.f, 2.f }, Health{ 3.f });
+        debugAssertion(w.valid(e) && !w.isLive(e));
+
+        cb.apply();
+        debugAssertion(w.valid(e) && w.isLive(e));
+        debugAssertion(w.get<Position>(e).x == 1.f && w.get<Position>(e).y == 2.f);
+        debugAssertion(w.get<Health>(e).h == 3.f);
+        debugAssertion(w.has<Position>(e) && w.has<Health>(e) && !w.has<Name>(e));
+    }
+
+    // create: lvalues are copied, non trivial components and tags work, no components means the root archetype
+    {
+        Swelter::World w;
+        Swelter::CommandBuffer cb(w);
+
+        Position p{ 5.f, 6.f };
+        [[maybe_unused]] const Entity e_lvalue = cb.create(p);
+        [[maybe_unused]] const Entity e_name = cb.create(Name{ longName(1) });
+        [[maybe_unused]] const Entity e_tag = cb.create(Position{}, TPlayer{});
+        [[maybe_unused]] const Entity e_empty = cb.create();
+        cb.apply();
+
+        debugAssertion(w.get<Position>(e_lvalue).x == 5.f && w.get<Position>(e_lvalue).y == 6.f && p.x == 5.f);
+        debugAssertion(w.get<Name>(e_name).s == longName(1));
+        debugAssertion(w.has<TPlayer>(e_tag) && w.has<Position>(e_tag));
+        debugAssertion(w.isLive(e_empty) && !w.has<Position>(e_empty));
+#ifdef HS_DEBUG_MODE
+        debugAssertion(w.debugArchetypeOf(e_empty) == 0);
+#endif
+    }
+
+#ifdef HS_DEBUG_MODE
+    // create with several components goes straight to the final archetype: no intermediate ones
+    // and the order of the arguments doesn't matter
+    {
+        Swelter::World w;
+        Swelter::CommandBuffer cb(w);
+
+        const auto archetypes_before = w.debugArchetypeCount();
+        const Entity e = cb.create(Position{}, Health{}, Name{ longName(1) });
+        cb.apply();
+        debugAssertion(w.debugArchetypeCount() == archetypes_before + 1);
+
+        const Entity e_swapped = cb.create(Name{ longName(2) }, Position{}, Health{});
+        cb.apply();
+        debugAssertion(w.debugArchetypeCount() == archetypes_before + 1);
+        debugAssertion(w.debugArchetypeOf(e_swapped) == w.debugArchetypeOf(e));
+    }
+#endif
+
+    // destroy: the entity lives until apply()
+    {
+        [[maybe_unused]] const int alive_before = Tracked::alive;
+        {
+            Swelter::World w;
+            const Entity e = w.create(Position{}, Tracked{ 1 });
+            const Entity other = w.create(Position{}, Tracked{ 2 });
+            Swelter::CommandBuffer cb(w);
+
+            cb.destroy(e);
+            debugAssertion(w.valid(e));
+            debugAssertion(Tracked::alive == alive_before + 2);
+
+            cb.apply();
+            debugAssertion(!w.valid(e) && w.valid(other));
+            debugAssertion(Tracked::alive == alive_before + 1);
+            debugAssertion(w.get<Tracked>(other).value == 2);       // the last row filled the hole
+        }
+        debugAssertion(Tracked::alive == alive_before);
+    }
+
+    // remove: the component stays until apply(), the others keep their values
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{ 1.f, 2.f }, Health{ 3.f }, Name{ longName(1) });
+        Swelter::CommandBuffer cb(w);
+
+        cb.remove<Health>(e);
+        debugAssertion(w.has<Health>(e));
+
+        cb.apply();
+        debugAssertion(!w.has<Health>(e));
+        debugAssertion(w.get<Position>(e).x == 1.f && w.get<Position>(e).y == 2.f);
+        debugAssertion(w.get<Name>(e).s == longName(1));
+
+        // Several at once: one move
+        cb.remove<Position, Name>(e);
+        cb.apply();
+        debugAssertion(!w.has<Position>(e) && !w.has<Name>(e));
+    }
+
+    // Tags: no data is stored, but has() sees them
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{ 4.f, 4.f });
+        Swelter::CommandBuffer cb(w);
+
+        cb.add(e, TPlayer{});
+        debugAssertion(!w.has<TPlayer>(e));
+        cb.apply();
+        debugAssertion(w.has<TPlayer>(e) && w.get<Position>(e).x == 4.f);
+
+        cb.remove<TPlayer>(e);
+        cb.apply();
+        debugAssertion(!w.has<TPlayer>(e) && w.get<Position>(e).x == 4.f);
+    }
+}
+
+// CommandBuffer: add. The value waits in the arena and is moved into the world in apply()
+void testCommandBufferAdd()
+{
+    using Swelter::Entity;
+
+    // Components the entity doesn't have: they are constructed, the others keep their values
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{ 1.f, 2.f });
+        Swelter::CommandBuffer cb(w);
+
+        cb.add(e, Health{ 5.f }, Name{ longName(7) });
+        debugAssertion(!w.has<Health>(e) && !w.has<Name>(e));
+
+        cb.apply();
+        debugAssertion(w.get<Health>(e).h == 5.f && w.get<Name>(e).s == longName(7));
+        debugAssertion(w.get<Position>(e).x == 1.f && w.get<Position>(e).y == 2.f);
+    }
+
+    // A component the entity already has: its value is replaced
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{}, Name{ longName(1) });
+        Swelter::CommandBuffer cb(w);
+
+        cb.add(e, Name{ longName(2) });
+        debugAssertion(w.get<Name>(e).s == longName(1));
+
+        cb.apply();
+        debugAssertion(w.get<Name>(e).s == longName(2));
+    }
+
+    [[maybe_unused]] const int alive_before = Tracked::alive;
+
+    // Overlapping bundle: Tracked is assigned, Health is constructed, Position keeps its value
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{ 1.f, 2.f }, Tracked{ 1 });
+        Swelter::CommandBuffer cb(w);
+        debugAssertion(Tracked::alive == alive_before + 1);
+
+        cb.add(e, Tracked{ 2 }, Health{ 5.f });
+        debugAssertion(Tracked::alive == alive_before + 2);     // the new value waits in the buffer
+
+        cb.apply();
+        debugAssertion(Tracked::alive == alive_before + 1);     // moved into the world, the one in the buffer is destroyed
+        debugAssertion(w.get<Tracked>(e).value == 2 && w.get<Health>(e).h == 5.f);
+        debugAssertion(w.get<Position>(e).x == 1.f);
+    }
+    debugAssertion(Tracked::alive == alive_before);
+
+    // Non assignable component: rebuilt in place
+    {
+        [[maybe_unused]] const int fixed_before = Fixed::alive;
+        {
+            Swelter::World w;
+            const Entity e = w.create(Position{}, Fixed{ 1 });
+            Swelter::CommandBuffer cb(w);
+
+            cb.add(e, Fixed{ 2 });
+            debugAssertion(Fixed::alive == fixed_before + 2);
+
+            cb.apply();
+            debugAssertion(w.get<Fixed>(e).value == 2);
+            debugAssertion(Fixed::alive == fixed_before + 1);
+        }
+        debugAssertion(Fixed::alive == fixed_before);
+    }
+
+    // Every component of the bundle already exists: values replaced, the entity stays where it is
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{ 1.f, 1.f }, Health{ 1.f });
+#ifdef HS_DEBUG_MODE
+        const Swelter::ArchetypeId_t arch = w.debugArchetypeOf(e);
+#endif
+        Swelter::CommandBuffer cb(w);
+
+        cb.add(e, Health{ 9.f }, Position{ 8.f, 7.f });
+        cb.apply();
+#ifdef HS_DEBUG_MODE
+        debugAssertion(w.debugArchetypeOf(e) == arch);
+#endif
+        debugAssertion(w.get<Health>(e).h == 9.f);
+        debugAssertion(w.get<Position>(e).x == 8.f && w.get<Position>(e).y == 7.f);
+    }
+
+    // lvalues are copied, the originals are untouched
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{});
+        Swelter::CommandBuffer cb(w);
+
+        const Health h{ 3.f };
+        cb.add(e, h);
+        cb.apply();
+        debugAssertion(w.get<Health>(e).h == 3.f && h.h == 3.f);
+    }
+}
+
+// CommandBuffer: the commands are applied in the order they were recorded
+void testCommandBufferOrder()
+{
+    using Swelter::Entity;
+
+    [[maybe_unused]] const int alive_before = Tracked::alive;
+
+    // Commands on an entity created in the same buffer
+    {
+        Swelter::World w;
+        Swelter::CommandBuffer cb(w);
+
+        const Entity e = cb.create(Position{ 1.f, 1.f });
+        cb.add(e, Health{ 2.f });
+        cb.add(e, Health{ 3.f });         // the last one wins
+        cb.remove<Position>(e);
+        cb.apply();
+
+        debugAssertion(w.isLive(e) && w.has<Health>(e) && !w.has<Position>(e));
+        debugAssertion(w.get<Health>(e).h == 3.f);
+    }
+
+    // add then remove of the same component, with a value that owns memory
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{});
+        Swelter::CommandBuffer cb(w);
+
+        cb.add(e, Name{ longName(1) });
+        cb.remove<Name>(e);
+        cb.apply();
+        debugAssertion(!w.has<Name>(e));
+    }
+
+    // create then destroy in the same buffer
+    {
+        Swelter::World w;
+        Swelter::CommandBuffer cb(w);
+
+        const Entity e = cb.create(Position{}, Tracked{ 1 });
+        cb.destroy(e);
+        cb.apply();
+        debugAssertion(!w.valid(e));
+        debugAssertion(Tracked::alive == alive_before);
+    }
+
+    // Commands on an entity destroyed before: ignored, and their values are still destroyed (this prints a warning)
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{}, Tracked{ 1 });
+        Swelter::CommandBuffer cb(w);
+
+        cb.destroy(e);
+        cb.add(e, Tracked{ 2 });
+        cb.add(e, Name{ longName(1) });
+        debugAssertion(Tracked::alive == alive_before + 2);
+
+        cb.apply();
+        debugAssertion(!w.valid(e));
+        debugAssertion(Tracked::alive == alive_before);
+    }
+
+    // Several commands destroy the same entity, as when two hits kill it in the same frame
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{});
+        const Entity other = w.create(Position{ 9.f, 9.f });
+        Swelter::CommandBuffer cb(w);
+
+        cb.destroy(e);
+        cb.destroy(e);
+        cb.apply();
+        debugAssertion(!w.valid(e) && w.valid(other) && w.get<Position>(other).x == 9.f);
+    }
+
+    // Removing a component the entity doesn't have changes nothing (this prints a warning)
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{ 1.f, 2.f });
+        Swelter::CommandBuffer cb(w);
+
+        cb.remove<Health>(e);
+        cb.apply();
+        debugAssertion(w.isLive(e) && w.get<Position>(e).x == 1.f && !w.has<Health>(e));
+    }
+
+    debugAssertion(Tracked::alive == alive_before);
+}
+
+// CommandBuffer: lifetime of the buffer and of the values it holds, and the reason it exists
+void testCommandBufferLifetime()
+{
+    using Swelter::Entity;
+
+    [[maybe_unused]] const int alive_before = Tracked::alive;
+
+    // Discarded without apply: the pending values are destroyed and the entity is untouched (may print a warning)
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{ 1.f, 2.f });
+        {
+            Swelter::CommandBuffer cb(w);
+            cb.add(e, Tracked{ 1 });
+            cb.add(e, Name{ longName(1) });
+            debugAssertion(Tracked::alive == alive_before + 1);
+        }
+        debugAssertion(Tracked::alive == alive_before);
+        debugAssertion(!w.has<Tracked>(e) && !w.has<Name>(e) && w.get<Position>(e).x == 1.f);
+    }
+
+    // Discarded without apply: the ids reserved by create are released and reused
+    {
+        Swelter::World w;
+        Entity reserved = Swelter::NULL_ENTITY;
+        {
+            Swelter::CommandBuffer cb(w);
+            reserved = cb.create(Position{}, Tracked{ 1 });
+            debugAssertion(w.valid(reserved));
+            debugAssertion(Tracked::alive == alive_before + 1);
+        }
+        debugAssertion(!w.valid(reserved));
+        debugAssertion(Tracked::alive == alive_before);
+
+        [[maybe_unused]] const Entity reused = w.create();
+        debugAssertion(reused.index == reserved.index && reused.generation == reserved.generation + 1);
+    }
+
+    // Applied and then destroyed: nothing is destroyed twice
+    {
+        Swelter::World w;
+        Entity e = Swelter::NULL_ENTITY;
+        {
+            Swelter::CommandBuffer cb(w);
+            e = cb.create(Position{}, Tracked{ 1 }, Name{ longName(1) });
+            cb.apply();
+        }
+        debugAssertion(w.valid(e) && w.isLive(e));
+        debugAssertion(Tracked::alive == alive_before + 1);
+        debugAssertion(w.get<Name>(e).s == longName(1));
+    }
+    debugAssertion(Tracked::alive == alive_before);
+
+    // The same buffer is reused frame after frame
+    {
+        Swelter::World w;
+        Swelter::CommandBuffer cb(w);
+        for (int frame{}; frame < 5; ++frame)
+        {
+            const Entity e = cb.create(Position{ static_cast<float>(frame), 0.f }, Name{ longName(static_cast<std::size_t>(frame)) }, Tracked{ frame });
+            cb.apply();
+            debugAssertion(w.get<Position>(e).x == static_cast<float>(frame));
+            debugAssertion(w.get<Name>(e).s == longName(static_cast<std::size_t>(frame)));
+            debugAssertion(Tracked::alive == alive_before + 1);
+
+            cb.destroy(e);
+            cb.apply();
+            debugAssertion(!w.valid(e));
+            debugAssertion(Tracked::alive == alive_before);
+        }
+    }
+
+    // Many commands: the values fill several blocks of the arena and none of them moves
+    {
+        Swelter::World w;
+        Swelter::CommandBuffer cb(w);
+        const std::size_t count = 3000;
+
+        std::vector<Entity> es;
+        for (std::size_t i{}; i < count; ++i)
+        {
+            es.push_back(cb.create(Position{ static_cast<float>(i), 0.f }, Name{ longName(i) }));
+        }
+        cb.apply();
+
+        for (std::size_t i{}; i < count; ++i)
+        {
+            debugAssertion(w.get<Position>(es[i]).x == static_cast<float>(i));
+            debugAssertion(w.get<Name>(es[i]).s == longName(i));
+        }
+
+        // The same with add, over entities in several chunks
+        for (std::size_t i{}; i < count; ++i)
+        {
+            cb.add(es[i], Health{ static_cast<float>(i) }, Name{ longName(i + 1) });
+        }
+        cb.apply();
+
+        for (std::size_t i{}; i < count; ++i)
+        {
+            debugAssertion(w.get<Health>(es[i]).h == static_cast<float>(i));
+            debugAssertion(w.get<Name>(es[i]).s == longName(i + 1));
+            debugAssertion(w.get<Position>(es[i]).x == static_cast<float>(i));
+        }
+    }
+    debugAssertion(Tracked::alive == alive_before);
+
+    // The reason it exists: destroying inside each skips nothing and invalidates nothing
+    {
+        Swelter::World w;
+        Swelter::CommandBuffer cb(w);
+        const std::size_t count = 3000;      // several chunks of {Position, Name}
+
+        std::vector<Entity> es;
+        for (std::size_t i{}; i < count; ++i)
+        {
+            es.push_back(w.create(Position{ static_cast<float>(i), 0.f }, Name{ longName(i) }));
+        }
+
+        auto q = w.query<const Position>();
+        std::size_t visited{ 0 };
+        q.each([&](Entity e, const Position& p) {
+            ++visited;
+            if (static_cast<std::size_t>(p.x) % 3 == 0)
+            {
+                cb.destroy(e);
+            }
+            });
+        debugAssertion(visited == count);                    // every entity is visited exactly once
+
+        for (std::size_t i{}; i < count; ++i)
+        {
+            debugAssertion(w.valid(es[i]));                  // nothing is destroyed during the iteration
+        }
+
+        cb.apply();
+        for (std::size_t i{}; i < count; ++i)
+        {
+            const bool kept = i % 3 != 0;
+            debugAssertion(w.valid(es[i]) == kept);
+            if (!kept) continue;
+            debugAssertion(w.get<Position>(es[i]).x == static_cast<float>(i));
+            debugAssertion(w.get<Name>(es[i]).s == longName(i));
+        }
+    }
+
+    // Structural changes of any kind can be recorded inside each: add, remove and create
+    {
+        Swelter::World w;
+        Swelter::CommandBuffer cb(w);
+        const std::size_t count = 500;
+
+        std::vector<Entity> es;
+        for (std::size_t i{}; i < count; ++i)
+        {
+            es.push_back(w.create(Position{ static_cast<float>(i), 0.f }));
+        }
+
+        std::vector<Entity> spawned;
+        auto q = w.query<const Position>();
+        q.each([&](Entity e, const Position& p) {
+            cb.add(e, Health{ p.x });
+            spawned.push_back(cb.create(Position{ p.x, 1.f }));
+            });
+        debugAssertion(spawned.size() == count);
+
+        cb.apply();
+        for (std::size_t i{}; i < count; ++i)
+        {
+            debugAssertion(w.get<Health>(es[i]).h == static_cast<float>(i));
+            debugAssertion(w.isLive(spawned[i]) && w.get<Position>(spawned[i]).y == 1.f);
+        }
+    }
 }
 
 int main() {
@@ -2188,6 +2671,10 @@ int main() {
     testQueryTerms();
     testQueryEdgeCases();
     testCommandArena();
+    testCommandBufferOperations();
+    testCommandBufferAdd();
+    testCommandBufferOrder();
+    testCommandBufferLifetime();
 
     return 0;
 }

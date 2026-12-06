@@ -7,6 +7,8 @@
 
 #include <swelter/config.hpp>
 #include <swelter/archetype.hpp>
+#include <swelter/registry.hpp>
+#include <swelter/world.hpp>
 #include <warning.hpp>
 #include <memory>
 #include <cstring>
@@ -163,7 +165,255 @@ namespace Swelter
 
     class CommandBuffer
     {
+    public:
+		enum Operation : std::uint8_t
+		{
+			CREATE,
+			DESTROY,
+			ADD,
+			REMOVE
+		};
+
+        struct Command
+        {
+            Operation op;
+			Entity entity;
+			BundleId_t bundle;
+            std::size_t first_value;
+			std::size_t value_count;
+        };
+
+		struct ValueRef
+		{
+			CmpId_t id;
+			void* data;
+		};
+
+		CommandBuffer(Swelter::World& world) : 
+            world(world),
+			commands(),
+            refs(),
+			arena()
+        {
+        }
+
+		~CommandBuffer()
+		{
+            if (!commands.empty())
+            {
+                warning("CommandBuffer destroyed with pending commands");
+            }
+			discard();
+		}
+
+        void discard()
+        {
+            for (Command& cmd : commands)
+            {
+                if (cmd.op == CREATE)
+                {
+                    world.table.release(cmd.entity);
+                }
+            }
+            for (ValueRef& ref : refs)
+            {
+                const ComponentInfo cmp_info = CmpRegistry::info(ref.id);
+                cmp_info.destroy(ref.data);
+            }
+
+            commands.clear();
+            refs.clear();
+            arena.clear();
+        }
+
+        template<typename... Ts>
+			requires(Component<std::remove_cvref_t<Ts>> && ...)
+        Entity create(Ts&& ...values)
+        {
+			Entity entity = world.reserveEntity(); // The entity will be created in the world when the command buffer is applied.
+            Command& cmd = commands.emplace_back();
+            cmd = { CREATE, entity, BundleRegistry::id<Ts...>(), refs.size(), 0};
+
+            ([&]() {
+				using T = std::remove_cvref_t<Ts>;
+                const ComponentInfo cmp_info = CmpRegistry::info<T>();
+                if constexpr (!std::is_empty_v<T>) 
+                {
+                    ValueRef& ref = refs.emplace_back();
+					ref.data = arena.allocate(cmp_info.size, cmp_info.align);
+					ref.id = CmpRegistry::id<T>();
+					std::construct_at(static_cast<T*>(ref.data), std::forward<Ts>(values));
+                    ++cmd.value_count;
+                }
+                }(), ...);
+
+            return entity;
+        }
+
+		void destroy(Entity entity)
+		{
+			Command& cmd = commands.emplace_back();
+			cmd = { DESTROY, entity, 0, 0, 0 };
+		}
+
+        template<typename... Ts>
+            requires(Component<std::remove_cvref_t<Ts>> && ...)
+        void add(const Entity entity, Ts&& ...values)
+        {
+            Command& cmd = commands.emplace_back();
+            cmd = { ADD, entity, BundleRegistry::id<Ts...>(), refs.size(), 0 };
+
+            ([&]() {
+                using T = std::remove_cvref_t<Ts>;
+                const ComponentInfo cmp_info = CmpRegistry::info<T>();
+                if constexpr (!std::is_empty_v<T>)
+                {
+                    ValueRef& ref = refs.emplace_back();
+                    ref.data = arena.allocate(cmp_info.size, cmp_info.align);
+					ref.id = CmpRegistry::id<T>();
+                    std::construct_at(static_cast<T*>(ref.data), std::forward<Ts>(values));
+                    ++cmd.value_count;
+                }
+                }(), ...);
+        }
+
+        template<typename... Ts>
+            requires(Component<std::remove_cvref_t<Ts>> && ...)
+        void remove(const Entity entity)
+        {
+            Command& cmd = commands.emplace_back();
+            cmd = { REMOVE, entity, BundleRegistry::id<Ts...>(), refs.size(), 0 };
+        }
+
+        void apply();
+
+		CommandBuffer(const CommandBuffer&) = delete;
+		CommandBuffer& operator=(const CommandBuffer&) = delete;
         private:
+			void destroyValues(const Command& cmd)
+			{
+                for (std::size_t i{}; i < cmd.value_count; ++i)
+                {
+                    const ValueRef& ref = refs[cmd.first_value + i];
+                    const ComponentInfo cmp_info = CmpRegistry::info(ref.id);
+                    cmp_info.destroy(ref.data);
+                }
+			}
+
+
+			Swelter::World& world;   ///< World where the commands will be applied.
+            std::vector<Command> commands;
+			std::vector<ValueRef> refs;
+			detail::CommandArena arena;   ///< Memory for the commands recorded in the buffer.
 
     };
+
+    void inline CommandBuffer::apply()
+    {
+        for (const Command& cmd : commands)
+        {
+            switch (cmd.op)
+            {
+            case CREATE:
+            {
+				if (world.valid(cmd.entity))
+				{
+                    EntityLocation e_loc = world.materializeEntity(cmd.entity, cmd.bundle);
+                    RowLocation loc = e_loc.location;
+                    Archetype* arch = world.archetypes[e_loc.archetype].get();
+
+                    for (std::size_t i{}; i < cmd.value_count; ++i)
+                    {
+                        const ValueRef& ref = refs[cmd.first_value + i];
+                        const ComponentInfo cmp_info = CmpRegistry::info(ref.id);
+                        if (cmp_info.trivially_copyable)
+                        {
+                            std::memcpy((static_cast<std::byte*>(arch->getColumn(loc.chunk_idx, arch->cmpIdToColumnId(ref.id))) + (loc.row * cmp_info.size)), ref.data, cmp_info.size);
+                        }
+                        else
+                        {
+                            cmp_info.move_construct((static_cast<std::byte*>(arch->getColumn(loc.chunk_idx, arch->cmpIdToColumnId(ref.id))) + (loc.row * cmp_info.size)), ref.data);
+                        }
+                        cmp_info.destroy(ref.data);
+                    }
+				}
+                else
+                {
+                    // Arena build components need to be destroyed anyway.
+                    warning("CommandBuffer: create() called for an invalid entity");
+					destroyValues(cmd);
+                }
+                break;
+
+            }
+            case DESTROY:
+            {
+                if(world.valid(cmd.entity))
+                {
+                    world.destroy(cmd.entity);
+                }
+                break;
+            }
+            case ADD:
+            {
+                if (world.isLive(cmd.entity))
+                {
+                    EntityLocation prev_loc = world.table.location(cmd.entity);
+                    EntityLocation e_loc = world.moveWithBundle(cmd.entity, cmd.bundle);
+
+                    RowLocation loc = e_loc.location;
+                    Archetype* arch = world.archetypes[e_loc.archetype].get();
+                    Archetype* old_arch = world.archetypes[prev_loc.archetype].get();
+
+                    for (std::size_t i{}; i < cmd.value_count; ++i)
+                    {
+                        const ValueRef& ref = refs[cmd.first_value + i];
+                        const ComponentInfo cmp_info = CmpRegistry::info(ref.id);
+
+                        void* dst = (static_cast<std::byte*>(arch->getColumn(loc.chunk_idx, arch->cmpIdToColumnId(ref.id))) + (loc.row * cmp_info.size));
+                        if (old_arch->bitset.test(ref.id))
+                        {
+                            cmp_info.move_assign(dst, ref.data);
+
+                        }
+                        else if(cmp_info.trivially_copyable)
+                        {
+                            
+                            std::memcpy(dst, ref.data, cmp_info.size);
+                        }
+                        else
+                        {
+                            cmp_info.move_construct(dst, ref.data);
+                        }
+							
+                        
+                        cmp_info.destroy(ref.data);
+
+                    }
+                }
+                else
+                { 
+                    // Arena build components need to be destroyed anyway.
+				    warning("CommandBuffer: add() called for an invalid entity"); 
+                    destroyValues(cmd);
+
+                }
+                break;
+
+            }
+            case REMOVE:
+            {
+                if(world.isLive(cmd.entity))
+                {
+                    world.moveWithoutBundle(cmd.entity, cmd.bundle);
+                }
+                break;
+            }
+
+            }
+        }
+        commands.clear();
+        refs.clear();
+        arena.clear();
+    }
 } // namespace Swelter
