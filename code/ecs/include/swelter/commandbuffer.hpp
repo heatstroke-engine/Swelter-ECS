@@ -494,6 +494,10 @@ namespace Swelter
                 {
                     world->destroy(cmd.entity);
                 }
+                else 
+                {
+					warning("CommandBuffer: destroy() called for an invalid entity");
+                }
                 break;
             }
             case ADD:
@@ -548,6 +552,10 @@ namespace Swelter
                 if(world->isLive(cmd.entity))
                 {
                     world->moveWithoutBundle(cmd.entity, cmd.bundle);
+                }
+                else
+                {
+                    warning("CommandBuffer: remove() called for an invalid entity");
                 }
                 break;
             }
