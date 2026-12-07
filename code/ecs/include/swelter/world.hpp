@@ -238,7 +238,7 @@ namespace Swelter
                 #endif
 
                 compileTimeAssertion(MP::is_unique_v<std::remove_cvref_t<Ts>...>);
-                debugAssertion(table.isAlive(e));
+                debugAssertion(isLive(e));
 
                 const EntityLocation e_loc = table.location(e);
                 const ArchetypeId_t src = e_loc.archetype;
@@ -297,7 +297,7 @@ namespace Swelter
                 #endif
 
                 compileTimeAssertion(MP::is_unique_v<std::remove_cvref_t<Ts>...>);
-                debugAssertion(table.isAlive(e));
+                debugAssertion(isLive(e));
 
                 moveWithoutBundle(e, BundleRegistry::id<Ts...>());
             }
@@ -415,14 +415,33 @@ namespace Swelter
         private:
             
             #ifdef HS_DEBUG_MODE
-                std::atomic<std::uint16_t> iterating{0};
+                std::atomic<std::uint16_t> iterating{0}; ///< Active query iterations. Structural changes assert this is 0.
             #endif
             
+            /**
+             * @brief Reserves an entity ID in the table without placing it in an archetype.
+             *
+             * Used by CommandBuffer::create() so the entity is valid() immediately while its
+             * placement is deferred until materializeEntity() runs during apply().
+             * @return Reserved entity handle (valid(), but not isLive()).
+             */
             Entity reserveEntity()
             {
                 return table.reserve();
             }
 
+            /**
+             * @brief Places a reserved entity into the archetype of bundle @p b_id.
+             *
+             * Follows the bundle add edge from ROOT_ARCHETYPE, allocates a row and updates
+             * the entity table.
+             * @param e Alive, unplaced entity previously obtained from reserveEntity().
+             * @param b_id Bundle ID of the entity's initial components.
+             * @return Archetype and row location assigned to @p e.
+             * @pre @p e is alive and not yet placed (checked in debug).
+             * @warning Non-tag components in the new row are left unconstructed; the caller
+             *          must construct them.
+             */
             EntityLocation materializeEntity(const Entity e, const BundleId_t b_id)
             {
                 debugAssertion(table.isAlive(e) && !table.isPlaced(e));
@@ -436,6 +455,18 @@ namespace Swelter
                 return {destination,loc};
             }
 
+            /**
+             * @brief Moves a placed entity to the archetype reached by adding bundle @p b_id.
+             *
+             * If the entity already has every component in @p b_id, it stays in its current
+             * archetype and row (no move is performed and no warning is emitted, since
+             * overwriting existing components is valid).
+             * @param e Live and placed entity.
+             * @param b_id Bundle ID of the components to add.
+             * @return Resulting archetype and row location of @p e.
+             * @warning Any newly added non-tag components are left unconstructed; the caller
+             *          must construct them (and assign/overwrite those already present).
+             */
             EntityLocation moveWithBundle(const Entity e, const BundleId_t b_id)
             {
                 const EntityLocation e_loc = table.location(e);
@@ -449,6 +480,15 @@ namespace Swelter
                 
             }
 
+            /**
+             * @brief Moves a placed entity to the archetype reached by removing bundle @p b_id.
+             *
+             * Removed components are destroyed during moveEntity(). If the entity has none
+             * of the components in @p b_id, it does not move and a warning is logged.
+             * @param e Live and placed entity.
+             * @param b_id Bundle ID of the components to remove.
+             * @return Resulting archetype and row location of @p e.
+             */
             EntityLocation moveWithoutBundle(const Entity e, const BundleId_t b_id)
             {
                 EntityLocation e_loc = table.location(e);

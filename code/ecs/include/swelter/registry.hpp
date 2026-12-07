@@ -183,8 +183,11 @@ namespace Swelter
 
                 return static_cast<CmpId_t>(cmpinfo.size() - 1UL);
             }
-
+            #if _MSC_VER
             inline static std::vector<ComponentInfo> cmpinfo; ///< Information of each component, indexed by ID. TODO: Use mutex. constinit removed due to MSVC compile error: "inline variables cannot be declared constinit"
+            #else
+            inline static constinit std::vector<ComponentInfo> cmpinfo{}; ///< Sorted component IDs of each bundle, indexed by ID. TODO: Use mutex. constinit removed due to MSVC compile error: "inline variables cannot be declared constinit"
+            #endif
     };
 
     using BundleId_t = std::uint32_t;  ///< Bundle ID type.
@@ -260,6 +263,10 @@ namespace Swelter
 
                 return id;
             }
+            #if _MSC_VER 
             static inline std::vector<std::vector<CmpId_t>> bundles{}; ///< Sorted component IDs of each bundle, indexed by ID. TODO: Use mutex. constinit removed due to MSVC compile error: "inline variables cannot be declared constinit"
+            #else
+			inline static constinit std::vector<std::vector<CmpId_t>> bundles{}; ///< Sorted component IDs of each bundle, indexed by ID. TODO: Use mutex. constinit removed due to MSVC compile error: "inline variables cannot be declared constinit"
+            #endif
     };
 }

@@ -23,7 +23,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)          # usa -std=c++23 puro, no -std=gnu++23
 
 set(CXX_FLAGS_COMUNES "")
 if(MSVC)
-    list(APPEND CXX_FLAGS_COMUNES /W4)
+    list(APPEND CXX_FLAGS_COMUNES /W4 /std:c++latest)
 else()
     list(APPEND CXX_FLAGS_COMUNES -Wall -Wextra -Wpedantic)
 endif()
@@ -68,6 +68,7 @@ target_link_libraries(hs_mp INTERFACE hs_utils)
 # --- ecs: el ECS en sí. Solo cabeceras.
 add_library(hs_ecs INTERFACE)
 target_include_directories(hs_ecs INTERFACE code/ecs/include)
+target_compile_features(hs_ecs INTERFACE cxx_std_23)
 target_link_libraries(hs_ecs INTERFACE hs_mp hs_utils)
 
 # =========================================================================

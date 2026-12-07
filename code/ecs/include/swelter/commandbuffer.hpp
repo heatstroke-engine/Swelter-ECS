@@ -163,49 +163,93 @@ namespace Swelter
         };
     } // namespace detail
 
+    /**
+     * @brief Records structural changes to a World and applies them later in order.
+     *
+     * Structural operations (creating or destroying entities, adding or removing components)
+     * invalidate iterators and are forbidden while iterating a query. A CommandBuffer defers
+     * those changes: commands are recorded during iteration and executed sequentially when
+     * apply() is called.
+     *
+     * Component values passed to create() and add() are constructed in an internal
+     * detail::CommandArena and moved into the target archetype during apply(). Empty tag
+     * components are tracked through the bundle ID without allocating storage in the arena.
+     *
+     * @note Non-copyable and non-movable.
+     * @warning Must not outlive the World it references.
+     * @warning Not thread-safe: each thread must record into its own buffer.
+     */
     class CommandBuffer
     {
     public:
-		enum Operation : std::uint8_t
-		{
-			CREATE,
-			DESTROY,
-			ADD,
-			REMOVE
-		};
-
-        struct Command
+        /**
+         * @brief Kind of deferred structural operation.
+         */
+        enum Operation : std::uint8_t
         {
-            Operation op;
-			Entity entity;
-			BundleId_t bundle;
-            std::size_t first_value;
-			std::size_t value_count;
+            CREATE,  ///< Materialize a reserved entity and move its initial components.
+            DESTROY, ///< Destroy an entity if it is still valid.
+            ADD,     ///< Add or overwrite a bundle of components on a live entity.
+            REMOVE   ///< Remove a bundle of components from a live entity.
         };
 
-		struct ValueRef
-		{
-			CmpId_t id;
-			void* data;
-		};
+        /**
+         * @brief Recorded structural command waiting to be applied.
+         */
+        struct Command
+        {
+            Operation op;            ///< Operation to execute.
+            Entity entity;           ///< Target entity of the command.
+            BundleId_t bundle;       ///< Bundle ID of the components involved (unused for DESTROY).
+            std::size_t first_value; ///< Index of the first ValueRef in refs for this command.
+            std::size_t value_count; ///< Number of non-tag component values stored in refs.
+        };
 
-		CommandBuffer(Swelter::World& world) : 
+        /**
+         * @brief Reference to a single component value constructed in the arena.
+         */
+        struct ValueRef
+        {
+            CmpId_t id; ///< Global component ID.
+            void* data; ///< Address of the constructed value inside the arena.
+        };
+
+        /**
+         * @brief Creates an empty command buffer bound to @p world.
+         *
+         * Does not allocate arena memory until a non-tag component value is recorded.
+         * @param world World where recorded commands will be applied.
+         */
+        CommandBuffer(Swelter::World& world) :
             world(world),
-			commands(),
+            commands(),
             refs(),
-			arena()
+            arena()
         {
         }
 
-		~CommandBuffer()
-		{
+        /**
+         * @brief Destroys the buffer, discarding any unapplied commands.
+         *
+         * Emits a warning if there are still pending commands, then calls discard()
+         * to destroy arena values and release reserved entity IDs.
+         */
+        ~CommandBuffer()
+        {
             if (!commands.empty())
             {
                 warning("CommandBuffer destroyed with pending commands");
             }
-			discard();
-		}
+            discard();
+        }
 
+        /**
+         * @brief Discards all pending commands without applying them.
+         *
+         * Releases entity IDs reserved by pending create() calls, destroys every component
+         * value constructed in the arena, and resets the internal buffers while keeping
+         * the arena blocks allocated for reuse.
+         */
         void discard()
         {
             for (Command& cmd : commands)
@@ -226,38 +270,67 @@ namespace Swelter
             arena.clear();
         }
 
+        /**
+         * @brief Records the creation of a new entity with the given components.
+         *
+         * Reserves an entity ID immediately in the world and constructs the non-tag
+         * component values in the arena. The entity is valid() right away, but is not
+         * placed in an archetype (not isLive()) until apply() runs.
+         *
+         * @tparam Ts Component types (cv/ref-qualified types are decayed).
+         * @param values Initial values for the components.
+         * @return Reserved entity handle, usable in subsequent commands of this buffer.
+         */
         template<typename... Ts>
-			requires(Component<std::remove_cvref_t<Ts>> && ...)
+            requires((Component<std::remove_cvref_t<Ts>> && ...) && MP::is_unique_v<std::remove_cvref_t<Ts>...>)
         Entity create(Ts&& ...values)
         {
-			Entity entity = world.reserveEntity(); // The entity will be created in the world when the command buffer is applied.
+            Entity entity = world.reserveEntity(); // The entity will be created in the world when the command buffer is applied.
             Command& cmd = commands.emplace_back();
-            cmd = { CREATE, entity, BundleRegistry::id<Ts...>(), refs.size(), 0};
+            cmd = { CREATE, entity, BundleRegistry::id<Ts...>(), refs.size(), 0 };
 
             ([&]() {
-				using T = std::remove_cvref_t<Ts>;
+                using T = std::remove_cvref_t<Ts>;
                 const ComponentInfo cmp_info = CmpRegistry::info<T>();
-                if constexpr (!std::is_empty_v<T>) 
+                if constexpr (!std::is_empty_v<T>)
                 {
                     ValueRef& ref = refs.emplace_back();
-					ref.data = arena.allocate(cmp_info.size, cmp_info.align);
-					ref.id = CmpRegistry::id<T>();
-					std::construct_at(static_cast<T*>(ref.data), std::forward<Ts>(values));
+                    ref.data = arena.allocate(cmp_info.size, cmp_info.align);
+                    ref.id = CmpRegistry::id<T>();
+                    std::construct_at(static_cast<T*>(ref.data), std::forward<Ts>(values));
                     ++cmd.value_count;
                 }
-                }(), ...);
+            }(), ...);
 
             return entity;
         }
 
-		void destroy(Entity entity)
-		{
-			Command& cmd = commands.emplace_back();
-			cmd = { DESTROY, entity, 0, 0, 0 };
-		}
+        /**
+         * @brief Records the destruction of @p entity.
+         *
+         * If @p entity is no longer valid when apply() runs, the command is silently ignored.
+         * @param entity Entity to destroy.
+         */
+        void destroy(Entity entity)
+        {
+            Command& cmd = commands.emplace_back();
+            cmd = { DESTROY, entity, 0, 0, 0 };
+        }
 
+        /**
+         * @brief Records adding (or overwriting) one or more components on @p entity.
+         *
+         * All components in the call are recorded as a single command (at most one
+         * archetype move during apply()). If @p entity already has a component in @p Ts,
+         * its value is move-assigned; otherwise it is moved into the new archetype.
+         *
+         * @tparam Ts Component types (cv/ref-qualified types are decayed).
+         * @param entity Target entity. Must be live when apply() executes, or a warning
+         *               is emitted and the recorded values are discarded.
+         * @param values Component values to add or overwrite.
+         */
         template<typename... Ts>
-            requires(Component<std::remove_cvref_t<Ts>> && ...)
+            requires((Component<std::remove_cvref_t<Ts>> && ...) && MP::is_unique_v<std::remove_cvref_t<Ts>...> && sizeof...(Ts) > 0)
         void add(const Entity entity, Ts&& ...values)
         {
             Command& cmd = commands.emplace_back();
@@ -270,46 +343,70 @@ namespace Swelter
                 {
                     ValueRef& ref = refs.emplace_back();
                     ref.data = arena.allocate(cmp_info.size, cmp_info.align);
-					ref.id = CmpRegistry::id<T>();
+                    ref.id = CmpRegistry::id<T>();
                     std::construct_at(static_cast<T*>(ref.data), std::forward<Ts>(values));
                     ++cmd.value_count;
                 }
-                }(), ...);
+            }(), ...);
         }
 
+        /**
+         * @brief Records the removal of one or more components from @p entity.
+         *
+         * All components in the call are removed in a single archetype move. If @p entity
+         * is not live when apply() runs, the command is silently ignored.
+         *
+         * @tparam Ts Component types to remove.
+         * @param entity Target entity.
+         */
         template<typename... Ts>
-            requires(Component<std::remove_cvref_t<Ts>> && ...)
+            requires((Component<std::remove_cvref_t<Ts>> && ...) && MP::is_unique_v<std::remove_cvref_t<Ts>...> && sizeof...(Ts) > 0)
         void remove(const Entity entity)
         {
             Command& cmd = commands.emplace_back();
             cmd = { REMOVE, entity, BundleRegistry::id<Ts...>(), refs.size(), 0 };
         }
 
+        /**
+         * @brief Executes all recorded commands on the bound World in recording order.
+         *
+         * Moves component values from the arena into the target archetypes, destroys every
+         * temporary value in the arena (including those belonging to skipped commands), and
+         * clears the buffer while retaining arena blocks for reuse.
+         *
+         * @warning Must not be called while iterating a query on the bound World.
+         */
         void apply();
 
-		CommandBuffer(const CommandBuffer&) = delete;
-		CommandBuffer& operator=(const CommandBuffer&) = delete;
-        private:
-			void destroyValues(const Command& cmd)
-			{
-                for (std::size_t i{}; i < cmd.value_count; ++i)
-                {
-                    const ValueRef& ref = refs[cmd.first_value + i];
-                    const ComponentInfo cmp_info = CmpRegistry::info(ref.id);
-                    cmp_info.destroy(ref.data);
-                }
-			}
+        CommandBuffer(const CommandBuffer&) = delete;
+        CommandBuffer& operator=(const CommandBuffer&) = delete;
 
+    private:
+        /**
+         * @brief Destroys all arena-allocated component values belonging to @p cmd.
+         * @param cmd Command whose recorded values must be destroyed.
+         */
+        void destroyValues(const Command& cmd)
+        {
+            for (std::size_t i{}; i < cmd.value_count; ++i)
+            {
+                const ValueRef& ref = refs[cmd.first_value + i];
+                const ComponentInfo cmp_info = CmpRegistry::info(ref.id);
+                cmp_info.destroy(ref.data);
+            }
+        }
 
-			Swelter::World& world;   ///< World where the commands will be applied.
-            std::vector<Command> commands;
-			std::vector<ValueRef> refs;
-			detail::CommandArena arena;   ///< Memory for the commands recorded in the buffer.
-
+        Swelter::World& world;        ///< World where the commands will be applied.
+        std::vector<Command> commands; ///< Recorded commands in insertion order.
+        std::vector<ValueRef> refs;    ///< References to non-tag component values stored in the arena.
+        detail::CommandArena arena;    ///< Linear allocator holding the recorded component values.
     };
 
     void inline CommandBuffer::apply()
     {
+        #ifdef HS_DEBUG_MODE
+            debugAssertion(world.iterating == 0, "CommandBuffer::apply called in the middle of an iteration.");
+        #endif
         for (const Command& cmd : commands)
         {
             switch (cmd.op)

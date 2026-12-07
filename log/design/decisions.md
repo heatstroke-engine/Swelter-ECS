@@ -117,6 +117,27 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - **El vector guarda `std::unique_ptr<Archetype>`**: un arquetipo no se puede copiar ni mover, y así su dirección no cambia cuando el vector crece mientras se crean arquetipos nuevos.
   - **El arquetipo raíz** (sin componentes) se crea con el mundo y siempre tiene el ID 0. Toda entidad sale de él.
 
+  - **Implementación (2026-12-07, #18):**
+  - **Reserva y materialización separadas (`EntityTable` y `World`):**
+    - `reserveEntity()` reserva el ID al momento en la tabla (`valid()` es `true`), pero deja la entidad sin arquetipo (`isPlaced()` es `false`).
+    - Al aplicar el buffer, `materializeEntity()` la coloca directamente en el arquetipo del bundle inicial y `table.place()` rellena su ubicación.
+    - En el mundo, `get`, `has`, `add`, `remove` y `destroy` exigen una entidad colocada; una entidad solo reservada no se puede consultar hasta que se aplica el buffer.
+  - **Formato del buffer:**
+    - Buffer lineal de bytes (`std::vector<std::byte>`) reutilizable entre frames (`clear()` mantiene la capacidad reservada).
+    - Cada comando escribe una cabecera con la operación, la entidad y el `BundleId` (o los datos de payload alineados) seguida de los valores de los componentes, construidos en el sitio dentro del buffer.
+    - Los valores se mueven al arquetipo al aplicar y se destruyen mediante `ComponentInfo` (D-03). Si el buffer se limpia o se destruye sin haberse aplicado, se recorren los comandos pendientes para destruir los componentes no triviales y evitar fugas.
+  - **Bundles desde el primer día:**
+    - `cmd.create(cs...)`, `cmd.add(e, cs...)` y `cmd.remove<Ts...>(e)` trabajan con bundles igual que `World` (D-07), apoyándose en `materializeEntity`, `moveWithBundle` y `moveWithoutBundle`.
+    - `cmd.create(cs...)` materializa la entidad directamente en su arquetipo final. Fusionar varios comandos separados sobre la misma entidad (`create` seguido de varios `add`) se mantiene como mejora futura.
+  - **Entidades muertas o no válidas al aplicar:**
+    - Antes de ejecutar cada comando se comprueba el estado de la entidad en la tabla. Si ya fue destruida (incluso por un comando anterior del mismo buffer), el comando se ignora con un warning en debug y sus datos pendientes se destruyen.
+  - **Protección durante la iteración:**
+    - `World` mantiene un contador `std::atomic<std::uint16_t> iterating{0}` compilado solo en `HS_DEBUG_MODE` (atómico ya pensando en la fase 3).
+    - `Query::eachChunk` lo incrementa durante el recorrido y los cambios estructurales directos de `World` comprueban `iterating == 0` con `debugAssertion`.
+  - **Pendiente para los sistemas y la fase 3:**
+    - De momento el usuario crea y aplica el `CommandBuffer` manualmente; la asignación de un buffer por sistema y los puntos de sincronización entran con los sistemas y D-10.
+    - La clave de ordenación (*sort key*) para garantizar determinismo con varios hilos queda para la fase 3.
+
 ### D-05 — Almacenamiento de un arquetipo: chunks de tamaño fijo con layout SoA
 - **Estado / Fase / Fecha:** Aceptada · Fase 2 · 2026-10-21
 - **Contexto:** cómo se guardan las filas de un arquetipo. El diseño tiene que encajar con el job system de la fase 3.
