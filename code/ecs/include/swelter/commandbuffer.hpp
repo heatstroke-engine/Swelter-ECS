@@ -215,17 +215,62 @@ namespace Swelter
         };
 
         /**
-         * @brief Creates an empty command buffer bound to @p world.
+         * @brief Creates an empty command buffer bound to @p world->
          *
          * Does not allocate arena memory until a non-tag component value is recorded.
          * @param world World where recorded commands will be applied.
          */
-        CommandBuffer(Swelter::World& world) :
-            world(world),
+        CommandBuffer(Swelter::World& world) noexcept :
+            world(&world),
             commands(),
             refs(),
             arena()
         {
+        }
+
+        /**
+         * @brief Moves @p other into a new command buffer.
+         *
+         * Transfers ownership of all pending commands, arena blocks, and the bound world pointer.
+         * Arena blocks keep their addresses, so all recorded ValueRef pointers remain valid.
+         * @p other is left empty, still bound to the same World, and can be reused.
+         * @param other Command buffer to move from.
+         */
+        CommandBuffer(CommandBuffer&& other) noexcept :
+            world(other.world),
+            commands(std::move(other.commands)),
+            refs(std::move(other.refs)),
+            arena(std::move(other.arena))
+        {
+
+        }
+
+        /**
+         * @brief Move-assigns @p other into this command buffer.
+         *
+         * If this buffer has pending commands, emits a warning and calls discard() before
+         * taking ownership of @p other's state. @p other is left empty, still bound to the
+         * same World, and can be reused. Self-assignment is a no-op.
+         * @param other Command buffer to move from.
+         * @return Reference to this command buffer.
+         */
+        CommandBuffer& operator=(CommandBuffer&& other) noexcept
+        {
+            if (this != &other)
+            {
+                if (!commands.empty())
+                {
+                    warning("CommandBuffer overwritten with pending commands");
+                    discard();
+                }
+
+                world = other.world;
+                commands = std::move(other.commands);
+                refs = std::move(other.refs);
+                arena = std::move(other.arena);
+            }
+
+            return *this;
         }
 
         /**
@@ -256,7 +301,7 @@ namespace Swelter
             {
                 if (cmd.op == CREATE)
                 {
-                    world.table.release(cmd.entity);
+                    world->table.release(cmd.entity);
                 }
             }
             for (ValueRef& ref : refs)
@@ -285,7 +330,7 @@ namespace Swelter
             requires((Component<std::remove_cvref_t<Ts>> && ...) && MP::is_unique_v<std::remove_cvref_t<Ts>...>)
         Entity create(Ts&& ...values)
         {
-            Entity entity = world.reserveEntity(); // The entity will be created in the world when the command buffer is applied.
+            Entity entity = world->reserveEntity(); // The entity will be created in the world when the command buffer is applied.
             Command& cmd = commands.emplace_back();
             cmd = { CREATE, entity, BundleRegistry::id<Ts...>(), refs.size(), 0 };
 
@@ -374,7 +419,7 @@ namespace Swelter
          * temporary value in the arena (including those belonging to skipped commands), and
          * clears the buffer while retaining arena blocks for reuse.
          *
-         * @warning Must not be called while iterating a query on the bound World.
+         * @warning Must not be called while iterating a query on the bound world->
          */
         void apply();
 
@@ -396,7 +441,7 @@ namespace Swelter
             }
         }
 
-        Swelter::World& world;        ///< World where the commands will be applied.
+        Swelter::World* world;        ///< World where the commands will be applied.
         std::vector<Command> commands; ///< Recorded commands in insertion order.
         std::vector<ValueRef> refs;    ///< References to non-tag component values stored in the arena.
         detail::CommandArena arena;    ///< Linear allocator holding the recorded component values.
@@ -405,7 +450,7 @@ namespace Swelter
     void inline CommandBuffer::apply()
     {
         #ifdef HS_DEBUG_MODE
-            debugAssertion(world.iterating == 0, "CommandBuffer::apply called in the middle of an iteration.");
+            debugAssertion(world->iterating == 0, "CommandBuffer::apply called in the middle of an iteration.");
         #endif
         for (const Command& cmd : commands)
         {
@@ -413,11 +458,11 @@ namespace Swelter
             {
             case CREATE:
             {
-				if (world.valid(cmd.entity))
+				if (world->valid(cmd.entity))
 				{
-                    EntityLocation e_loc = world.materializeEntity(cmd.entity, cmd.bundle);
+                    EntityLocation e_loc = world->materializeEntity(cmd.entity, cmd.bundle);
                     RowLocation loc = e_loc.location;
-                    Archetype* arch = world.archetypes[e_loc.archetype].get();
+                    Archetype* arch = world->archetypes[e_loc.archetype].get();
 
                     for (std::size_t i{}; i < cmd.value_count; ++i)
                     {
@@ -445,22 +490,22 @@ namespace Swelter
             }
             case DESTROY:
             {
-                if(world.valid(cmd.entity))
+                if(world->valid(cmd.entity))
                 {
-                    world.destroy(cmd.entity);
+                    world->destroy(cmd.entity);
                 }
                 break;
             }
             case ADD:
             {
-                if (world.isLive(cmd.entity))
+                if (world->isLive(cmd.entity))
                 {
-                    EntityLocation prev_loc = world.table.location(cmd.entity);
-                    EntityLocation e_loc = world.moveWithBundle(cmd.entity, cmd.bundle);
+                    EntityLocation prev_loc = world->table.location(cmd.entity);
+                    EntityLocation e_loc = world->moveWithBundle(cmd.entity, cmd.bundle);
 
                     RowLocation loc = e_loc.location;
-                    Archetype* arch = world.archetypes[e_loc.archetype].get();
-                    Archetype* old_arch = world.archetypes[prev_loc.archetype].get();
+                    Archetype* arch = world->archetypes[e_loc.archetype].get();
+                    Archetype* old_arch = world->archetypes[prev_loc.archetype].get();
 
                     for (std::size_t i{}; i < cmd.value_count; ++i)
                     {
@@ -500,9 +545,9 @@ namespace Swelter
             }
             case REMOVE:
             {
-                if(world.isLive(cmd.entity))
+                if(world->isLive(cmd.entity))
                 {
-                    world.moveWithoutBundle(cmd.entity, cmd.bundle);
+                    world->moveWithoutBundle(cmd.entity, cmd.bundle);
                 }
                 break;
             }
