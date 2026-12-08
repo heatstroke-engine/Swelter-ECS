@@ -10,6 +10,8 @@
 #include <string>
 #include <cstring>
 #include <memory>
+#include <span>
+#include <vector>
 #include <source_location>
 
 
@@ -2788,6 +2790,520 @@ void testCommandBufferMove()
     debugAssertion(Tracked::alive == alive_before);
 }
 
+// System node: a system of any type, used through a pointer to the base as the Schedule will do
+void testSystemNode()
+{
+    using Swelter::Entity;
+    using Swelter::World;
+    using Swelter::CommandBuffer;
+    using Swelter::detail::SystemBase;
+    using Swelter::detail::SystemNode;
+
+    // Name and access modes, read through the base
+    {
+        World w;
+        auto sys = [](auto&, CommandBuffer&, const World&) {};
+        using L = decltype(sys);
+        std::unique_ptr<SystemBase> node = std::make_unique<SystemNode<L, const Health, Position, MP::With<TPlayer>, MP::Without<Name>>>(w, "movement", std::move(sys));
+
+        debugAssertion(node->name == "movement");
+        debugAssertion(node->read.count() == 1 && node->read.test(Swelter::CmpRegistry::id<Health>()));
+        debugAssertion(node->write.count() == 1 && node->write.test(Swelter::CmpRegistry::id<Position>()));
+    }
+
+    // run() calls the system with its query, its buffer and the world; the values are written at once
+    {
+        World w;
+        for (int i{}; i < 10; ++i)
+        {
+            w.create(Position{ static_cast<float>(i), 0.f }, Health{ 1.f });
+        }
+        w.create(Position{ 100.f, 0.f });           // doesn't match: no Health
+
+        std::size_t visited{ 0 };
+        auto sys = [&visited](auto& q, CommandBuffer&, const World&) {
+            q.each([&](const Health& h, Position& p) {
+                ++visited;
+                p.y += h.h;
+            });
+        };
+        using L = decltype(sys);
+        std::unique_ptr<SystemBase> node = std::make_unique<SystemNode<L, const Health, Position>>(w, "move", std::move(sys));
+
+        node->run(w);
+        debugAssertion(visited == 10);
+        node->run(w);
+        debugAssertion(visited == 20);
+
+        std::size_t moved{ 0 };
+        w.query<const Position>().each([&](const Position& p) {
+            if (p.y == 2.f) ++moved;
+        });
+        debugAssertion(moved == 10);
+    }
+
+    // Structural changes wait in the buffer until apply()
+    {
+        World w;
+        [[maybe_unused]] const Entity target = w.create(Position{}, Health{ 0.f });
+        [[maybe_unused]] const Entity other = w.create(Position{}, Health{ 5.f });
+
+        auto sys = [](auto& q, CommandBuffer& cmd, const World&) {
+            q.each([&](Entity e, const Health& h) {
+                if (h.h <= 0.f) cmd.destroy(e);
+            });
+        };
+        using L = decltype(sys);
+        std::unique_ptr<SystemBase> node = std::make_unique<SystemNode<L, const Health>>(w, "death", std::move(sys));
+
+        node->run(w);
+        debugAssertion(w.valid(target) && w.valid(other));      // still there: nothing applied yet
+
+        node->apply();
+        debugAssertion(!w.valid(target) && w.valid(other));
+
+        node->apply();                                           // empty buffer: does nothing
+        debugAssertion(w.valid(other));
+    }
+
+    // The const World& reads other entities
+    {
+        World w;
+        const Entity leader = w.create(Position{ 7.f, 8.f });
+        [[maybe_unused]] const Entity follower = w.create(Health{ 0.f });
+
+        auto sys = [leader](auto& q, CommandBuffer&, const World& world) {
+            q.each([&](Health& h) {
+                h.h = world.get<Position>(leader).x;
+            });
+        };
+        using L = decltype(sys);
+        std::unique_ptr<SystemBase> node = std::make_unique<SystemNode<L, Health>>(w, "follow", std::move(sys));
+
+        node->run(w);
+        debugAssertion(w.get<Health>(follower).h == 7.f);
+    }
+
+    // The query is cached but sees archetypes created after the node
+    {
+        World w;
+        w.create(Health{ 1.f });
+
+        std::size_t visited{ 0 };
+        auto sys = [&visited](auto& q, CommandBuffer&, const World&) {
+            q.each([&](const Health&) { ++visited; });
+        };
+        using L = decltype(sys);
+        std::unique_ptr<SystemBase> node = std::make_unique<SystemNode<L, const Health>>(w, "count", std::move(sys));
+
+        node->run(w);
+        debugAssertion(visited == 1);
+
+        w.create(Health{ 1.f }, Position{});        // new archetype
+        w.create(Health{ 1.f }, TPlayer{});         // another one
+        visited = 0;
+        node->run(w);
+        debugAssertion(visited == 3);
+    }
+
+    // The callable is stored by value: a mutable lambda keeps its state between runs
+    {
+        World w;
+        int last{ 0 };
+        auto sys = [n = 0, &last](auto&, CommandBuffer&, const World&) mutable {
+            last = ++n;
+        };
+        using L = decltype(sys);
+        std::unique_ptr<SystemBase> node = std::make_unique<SystemNode<L, const Health>>(w, "mutable", std::move(sys));
+
+        node->run(w);
+        node->run(w);
+        node->run(w);
+        debugAssertion(last == 3);
+    }
+
+    // An lvalue callable (F is a reference type): the node keeps its own copy
+    {
+        World w;
+        struct Counter
+        {
+            int runs{ 0 };
+            int* out{ nullptr };
+            void operator()(Swelter::Query<const Health>&, CommandBuffer&, const World&) { *out = ++runs; }
+        };
+
+        int out{ 0 };
+        Counter counter{ 0, &out };
+        std::unique_ptr<SystemBase> node = std::make_unique<SystemNode<Counter&, const Health>>(w, "counter", counter);
+
+        node->run(w);
+        node->run(w);
+        debugAssertion(out == 2);
+        debugAssertion(counter.runs == 0);           // the original is untouched: the node runs a copy
+    }
+
+    // Destroying the node through the base runs the derived destructor: pending commands are discarded
+    {
+        [[maybe_unused]] const int alive_before = Tracked::alive;
+        World w;
+        w.create(Health{ 1.f });
+        Entity spawned = Swelter::NULL_ENTITY;
+
+        auto sys = [&spawned](auto& q, CommandBuffer& cmd, const World&) {
+            q.each([&](const Health&) {
+                spawned = cmd.create(Position{}, Tracked{ 1 });
+            });
+        };
+        using L = decltype(sys);
+        std::unique_ptr<SystemBase> node = std::make_unique<SystemNode<L, const Health>>(w, "spawner", std::move(sys));
+
+        node->run(w);
+        debugAssertion(w.valid(spawned) && !w.isLive(spawned));
+        debugAssertion(Tracked::alive == alive_before + 1);
+
+        node.reset();                                 // never applied (this prints a warning)
+        debugAssertion(!w.valid(spawned));
+        debugAssertion(Tracked::alive == alive_before);
+    }
+}
+
+// A system written as a struct: its state is a normal member
+struct CountHealth
+{
+    int* out{ nullptr };
+    int runs{ 0 };
+    void operator()(Swelter::Query<const Health>& q, Swelter::CommandBuffer&, const Swelter::World&)
+    {
+        ++runs;
+        q.each([&](const Health&) { ++*out; });
+    }
+};
+
+// Schedule::add: every kind of callable is registered in order, with its name and its access modes
+void testScheduleAdd()
+{
+#ifdef HS_DEBUG_MODE
+    using Swelter::World;
+    using Swelter::CommandBuffer;
+
+    // A new schedule has no systems
+    {
+        World w;
+        Swelter::Schedule s(w);
+        debugAssertion(s.debugSystemCount() == 0);
+    }
+
+    // rvalue lambda, lvalue lambda, struct and mutable lambda: in registration order
+    {
+        World w;
+        Swelter::Schedule s(w);
+
+        s.add<const Health, Position>("move", [](auto&, CommandBuffer&, const World&) {});
+
+        auto follow = [](auto&, CommandBuffer&, const World&) {};
+        s.add<Health, MP::With<TPlayer>>("follow", follow);                  // lvalue: the schedule keeps a copy
+
+        int out{ 0 };
+        s.add<const Health>("count", CountHealth{ &out });
+
+        s.add<const Position, MP::Without<Name>>("mutable", [n = 0](auto&, CommandBuffer&, const World&) mutable { ++n; });
+
+        debugAssertion(s.debugSystemCount() == 4);
+        debugAssertion(s.debugSystem(0).name == "move");
+        debugAssertion(s.debugSystem(1).name == "follow");
+        debugAssertion(s.debugSystem(2).name == "count");
+        debugAssertion(s.debugSystem(3).name == "mutable");
+
+        const Swelter::CmpId_t health = Swelter::CmpRegistry::id<Health>();
+        const Swelter::CmpId_t position = Swelter::CmpRegistry::id<Position>();
+
+        // move: reads Health, writes Position
+        debugAssertion(s.debugSystem(0).read.count() == 1 && s.debugSystem(0).read.test(health));
+        debugAssertion(s.debugSystem(0).write.count() == 1 && s.debugSystem(0).write.test(position));
+
+        // follow: writes Health; the With filter is not an access
+        debugAssertion(s.debugSystem(1).read.none());
+        debugAssertion(s.debugSystem(1).write.count() == 1 && s.debugSystem(1).write.test(health));
+
+        // count: reads Health
+        debugAssertion(s.debugSystem(2).read.count() == 1 && s.debugSystem(2).read.test(health));
+        debugAssertion(s.debugSystem(2).write.none());
+
+        // mutable: reads Position; the Without filter is not an access
+        debugAssertion(s.debugSystem(3).read.count() == 1 && s.debugSystem(3).read.test(position));
+        debugAssertion(s.debugSystem(3).write.none());
+    }
+
+    // Two schedules over the same world are independent
+    {
+        World w;
+        Swelter::Schedule a(w);
+        Swelter::Schedule b(w);
+
+        a.add<const Health>("a1", [](auto&, CommandBuffer&, const World&) {});
+        a.add<const Health>("a2", [](auto&, CommandBuffer&, const World&) {});
+        b.add<const Health>("a1", [](auto&, CommandBuffer&, const World&) {});   // same name, other schedule: allowed
+
+        debugAssertion(a.debugSystemCount() == 2 && b.debugSystemCount() == 1);
+    }
+
+    // Moving a schedule takes its systems
+    {
+        World w;
+        Swelter::Schedule a(w);
+        a.add<const Health>("only", [](auto&, CommandBuffer&, const World&) {});
+
+        Swelter::Schedule b(std::move(a));
+        debugAssertion(b.debugSystemCount() == 1 && b.debugSystem(0).name == "only");
+    }
+#endif
+}
+
+// Schedule::add: systems that must not compile. Uncomment one at a time to see the message.
+void testScheduleSignature()
+{
+    Swelter::World w;
+    Swelter::Schedule s(w);
+    using Swelter::World;
+    using Swelter::CommandBuffer;
+
+    // Without the buffer
+    // s.add<const Health>("no_cmd", [](auto&, const World&) {});
+
+    // Parameters in another order
+    // s.add<const Health>("order", [](CommandBuffer&, auto&, const World&) {});
+
+    // Write access to the world: structural changes only through the buffer
+    // s.add<const Health>("world", [](auto&, CommandBuffer&, World&) {});
+
+    // A query with other terms
+    // s.add<const Health>("terms", [](Swelter::Query<Health>&, CommandBuffer&, const World&) {});
+
+    // Buffer by value: it can't be copied
+    // s.add<const Health>("copy", [](auto&, CommandBuffer, const World&) {});
+
+    // Not a callable
+    // s.add<const Health>("int", 5);
+
+    // Adding a system from inside a running system: compiles, but fails at run time (debug)
+    // s.add<const Health>("adder", [&s](auto&, CommandBuffer&, const World&) {
+    //     s.add<const Health>("added", [](auto&, CommandBuffer&, const World&) {});
+    // });
+    // w.create(Health{ 1.f });
+    // s.run();
+
+    // Running the schedule from inside one of its systems: compiles, but fails at run time (debug)
+    // s.add<const Health>("recursive", [&s](auto&, CommandBuffer&, const World&) { s.run(); });
+    // s.run();
+
+    // Repeated name: compiles, but fails at run time (debug)
+    // s.add<const Health>("twice", [](auto&, CommandBuffer&, const World&) {});
+    // s.add<const Health>("twice", [](auto&, CommandBuffer&, const World&) {});
+}
+
+// Schedule::run: systems in registration order, each buffer applied when its system ends
+void testScheduleRun()
+{
+    using Swelter::Entity;
+    using Swelter::World;
+    using Swelter::CommandBuffer;
+
+    // An empty schedule does nothing
+    {
+        World w;
+        [[maybe_unused]] const Entity e = w.create(Position{ 1.f, 1.f });
+        Swelter::Schedule s(w);
+        s.run();
+        debugAssertion(w.isLive(e) && w.get<Position>(e).x == 1.f);
+    }
+
+    // Registration order, frame after frame
+    {
+        World w;
+        Swelter::Schedule s(w);
+        std::vector<std::string> trace;
+
+        s.add<const Health>("a", [&trace](auto&, CommandBuffer&, const World&) { trace.push_back("a"); });
+        s.add<const Health>("b", [&trace](auto&, CommandBuffer&, const World&) { trace.push_back("b"); });
+        s.add<const Health>("c", [&trace](auto&, CommandBuffer&, const World&) { trace.push_back("c"); });
+
+        s.run();
+        s.run();
+        debugAssertion((trace == std::vector<std::string>{ "a", "b", "c", "a", "b", "c" }));
+    }
+
+    // Values are written at once: the next system sees them in the same frame
+    {
+        World w;
+        [[maybe_unused]] const Entity e = w.create(Position{ 0.f, 0.f }, Health{ 2.f });
+        Swelter::Schedule s(w);
+        float seen{ 0.f };
+
+        s.add<const Health, Position>("move", [](auto& q, CommandBuffer&, const World&) {
+            q.each([](const Health& h, Position& p) { p.x += h.h; });
+        });
+        s.add<const Position>("read", [&seen](auto& q, CommandBuffer&, const World&) {
+            q.each([&](const Position& p) { seen = p.x; });
+        });
+
+        s.run();
+        debugAssertion(seen == 2.f && w.get<Position>(e).x == 2.f);
+        s.run();
+        debugAssertion(seen == 4.f);
+    }
+
+    // A system sees the structural changes of the previous ones, but not its own until the next frame
+    {
+        World w;
+        for (int i{}; i < 5; ++i)
+        {
+            w.create(Health{ static_cast<float>(i) });       // i == 0 is dead
+        }
+        Swelter::Schedule s(w);
+        std::size_t death_visits{ 0 };
+        std::size_t render_visits{ 0 };
+
+        s.add<const Health>("death", [&death_visits](auto& q, CommandBuffer& cmd, const World&) {
+            q.each([&](Entity e, const Health& h) {
+                ++death_visits;
+                if (h.h <= 0.f) cmd.destroy(e);
+            });
+        });
+        s.add<const Health>("render", [&render_visits](auto& q, CommandBuffer&, const World&) {
+            q.each([&](const Health&) { ++render_visits; });
+        });
+
+        s.run();
+        debugAssertion(death_visits == 5);                    // its own destroy is not applied yet
+        debugAssertion(render_visits == 4);                   // registered later: the dead one is gone
+
+        death_visits = render_visits = 0;
+        s.run();
+        debugAssertion(death_visits == 4 && render_visits == 4);
+    }
+
+    // Entities created by one system are visited by the next one in the same frame
+    {
+        World w;
+        w.create(Health{ 1.f });
+        Swelter::Schedule s(w);
+        std::size_t positions{ 0 };
+
+        s.add<const Health>("spawner", [](auto& q, CommandBuffer& cmd, const World&) {
+            q.each([&](const Health&) { cmd.create(Position{ 3.f, 3.f }); });
+        });
+        s.add<const Position>("counter", [&positions](auto& q, CommandBuffer&, const World&) {
+            positions = 0;
+            q.each([&](const Position&) { ++positions; });
+        });
+
+        s.run();
+        debugAssertion(positions == 1);
+        s.run();
+        debugAssertion(positions == 2);                       // one more every frame
+    }
+
+    // The const World& reads entities outside the query
+    {
+        World w;
+        const Entity leader = w.create(Position{ 5.f, 0.f });
+        [[maybe_unused]] const Entity follower = w.create(Health{ 0.f });
+        Swelter::Schedule s(w);
+
+        s.add<Position, MP::Without<Health>>("leader", [](auto& q, CommandBuffer&, const World&) {
+            q.each([](Position& p) { p.x += 1.f; });
+        });
+        s.add<Health>("follow", [leader](auto& q, CommandBuffer&, const World& world) {
+            q.each([&](Health& h) { h.h = world.get<Position>(leader).x; });
+        });
+
+        s.run();
+        debugAssertion(w.get<Health>(follower).h == 6.f);         // the leader moved first
+    }
+
+    // State: a mutable lambda and a struct keep it between frames
+    {
+        World w;
+        w.create(Health{ 1.f });
+        w.create(Health{ 1.f });
+        Swelter::Schedule s(w);
+        int frames{ 0 };
+        int counted{ 0 };
+
+        s.add<const Health>("frames", [n = 0, &frames](auto&, CommandBuffer&, const World&) mutable { frames = ++n; });
+        s.add<const Health>("count", CountHealth{ &counted });
+
+        for (int i{}; i < 3; ++i) s.run();
+        debugAssertion(frames == 3);
+        debugAssertion(counted == 6);                         // 2 entities x 3 frames
+    }
+
+    // The buffer is reused every frame: create and destroy the same entity, nothing leaks
+    {
+        [[maybe_unused]] const int alive_before = Tracked::alive;
+        {
+            World w;
+            w.create(Health{ 1.f });
+            Swelter::Schedule s(w);
+
+            s.add<const Health>("spawn", [](auto& q, CommandBuffer& cmd, const World&) {
+                q.each([&](const Health&) { cmd.create(Position{}, Tracked{ 1 }, Name{ longName(1) }); });
+            });
+            s.add<const Position>("despawn", [](auto& q, CommandBuffer& cmd, const World&) {
+                q.each([&](Entity e, const Position&) { cmd.destroy(e); });
+            });
+
+            for (int i{}; i < 10; ++i)
+            {
+                s.run();
+                debugAssertion(Tracked::alive == alive_before);     // created and destroyed in the same frame
+            }
+        }
+        debugAssertion(Tracked::alive == alive_before);
+    }
+
+    // Game scenario: physics, health and render over a mixed world, as in BM_GAMESCENARIO
+    {
+        World w;
+        const std::size_t count = 3000;
+        for (std::size_t i{}; i < count; ++i)
+        {
+            const float f = static_cast<float>(i);
+            if (i % 3 == 0)      w.create(Position{ f, 0.f }, Health{ 1.f }, TPlayer{});
+            else if (i % 3 == 1) w.create(Position{ f, 0.f }, Health{ 0.f });
+            else                 w.create(Position{ f, 0.f });
+        }
+
+        Swelter::Schedule s(w);
+        std::size_t rendered{ 0 };
+
+        s.add<const Health, Position>("physics", [](auto& q, CommandBuffer&, const World&) {
+            q.eachChunk([](std::span<const Entity>, std::span<const Health> hs, std::span<Position> ps) {
+                for (std::size_t i{}; i < ps.size(); ++i) ps[i].y += hs[i].h;
+            });
+        });
+        s.add<const Health, MP::Without<TPlayer>>("health", [](auto& q, CommandBuffer& cmd, const World&) {
+            q.each([&](Entity e, const Health& h) {
+                if (h.h <= 0.f) cmd.destroy(e);
+            });
+        });
+        s.add<const Position>("render", [&rendered](auto& q, CommandBuffer&, const World&) {
+            rendered = 0;
+            q.each([&](const Position&) { ++rendered; });
+        });
+
+        s.run();
+        debugAssertion(rendered == count - count / 3);       // the ones with Health 0 died before render
+
+        std::size_t players{ 0 };
+        w.query<const Position, MP::With<TPlayer>>().each([&]([[maybe_unused]] const Position& p) {
+            ++players;
+            debugAssertion(p.y == 1.f);
+        });
+        debugAssertion(players == count / 3);
+    }
+}
+
 int main() {
 
     logInit();
@@ -2821,6 +3337,10 @@ int main() {
     testCommandBufferOrder();
     testCommandBufferLifetime();
     testCommandBufferMove();
+    testSystemNode();
+    testScheduleAdd();
+    testScheduleSignature();
+    testScheduleRun();
 
     return 0;
 }

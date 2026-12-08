@@ -308,6 +308,15 @@ namespace Swelter
         }
 
         /**
+         * @brief Tells whether there are commands waiting to be applied.
+         * @return True if nothing was recorded since the last apply() or discard().
+         */
+        bool empty() const noexcept
+        {
+            return commands.empty();
+        }
+
+        /**
          * @brief Discards all pending commands without applying them.
          *
          * Releases entity IDs reserved by pending create() calls, destroys every component

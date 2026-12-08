@@ -40,6 +40,7 @@ Formato de cada decisión:
 | D-10 | Paralelismo: job system y planificación de sistemas | 3 | Abierta |
 | D-11 | IDs de entidad y tabla de ubicaciones paginada | 2 | Aceptada |
 | D-12 | Errores: sin excepciones, aserciones en debug y `noexcept` solo donde aporta | 2 | Aceptada |
+| D-13 | Sistemas: callables con sus términos en un `Schedule` | 2 | Aceptada |
 
 ---
 
@@ -381,6 +382,61 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - Un fallo de memoria en release cierra el juego. Se acepta: en un juego no hay una recuperación razonable.
   - Las aserciones de debug son la única red de seguridad: las pruebas del sandbox deben ejecutarse en debug.
   - Los componentes del usuario siguen necesitando un movimiento `noexcept` para cumplir el concepto `Component`.
+
+### D-13 — Sistemas: callables con sus términos en un `Schedule`
+- **Estado / Fase / Fecha:** Aceptada · Fase 2 · 2026-12-08
+- **Contexto:** falta decidir cómo se declaran los sistemas, dónde viven su query (D-08) y su command buffer (D-09) y en qué orden se ejecutan. En el ECS dummy, cada sistema era una struct con su firma como `Typelist` y un `static cache_index` (H-05). En la fase 3 el planificador necesitará los modos de acceso de cada sistema (D-10) y decidirá cuándo se aplica cada buffer, sin cambiar los sistemas.
+- **Opciones:**
+  - **Declaración:**
+    - **a) Struct con sus términos y una función `run`** (Unity DOTS `ISystem`, Unreal Mass): estado como miembros normales y un tipo con nombre, pero más código para sistemas cortos.
+    - **b) Callable registrado con los términos como argumentos de plantilla** (flecs, `world.system<Ts...>(...)`): poco código y sistemas escritos en el sitio. Una struct con `operator()` también es un callable, así que a) cabe dentro de b).
+    - **c) Clase base con `virtual update()`:** obliga al usuario a heredar y no aporta nada frente a a).
+    - **d) Parámetros deducidos de la firma de la función** (Bevy): no se repiten los términos, pero exige inspeccionar la firma con mucha metaprogramación.
+  - **Qué recibe el sistema:**
+    - una función por entidad que llama el motor: pierde `eachChunk`, que es lo que repartirá el job system;
+    - la query entera y su buffer: decide entre `each` y `eachChunk`, o da varias pasadas;
+    - acceso al mundo: `World&` permite cambios estructurales directos (una carrera de datos en la fase 3); sin mundo, no puede leer otras entidades (por ejemplo, la posición de su objetivo).
+  - **Firma:** fija, o flexible detectando con `std::is_invocable` qué parámetros acepta (como `each` con la entidad).
+  - **Dónde viven:** dentro de `World`, o en una clase aparte que guarda un `World&`.
+  - **Almacenamiento de sistemas de tipos distintos:** base interna con `virtual`, o `std::function`.
+  - **Orden:** de registro, con dependencias explícitas (`before`/`after`), o automático según los accesos (D-10).
+- **Decisión:**
+  - **b) Callable con los términos como argumentos de plantilla:** `schedule.add<Terms...>("nombre", f)`. Valen las lambdas para sistemas cortos y las structs con `operator()` para los que tienen estado propio.
+  - **Firma fija:** `void(Query<Terms...>&, CommandBuffer&, const World&)`, comprobada al compilar con un mensaje claro. Un sistema que no usa el buffer o el mundo deja el parámetro sin nombre. Con `auto&` para la query no se repiten los términos.
+  - **El sistema recibe su query, su buffer y un `const World&`:** puede leer cualquier entidad con `get`, `has` y `valid`, pero los cambios estructurales solo pasan por el buffer.
+  - **Nombre** en cada sistema, para depurar y, más adelante, para medir cada sistema.
+  - **`Schedule`, una clase aparte de `World`:** guarda un `World&` y es dueña de cada sistema registrado, con su query y su `CommandBuffer` por valor (sin estado `static`). `World` sigue siendo solo almacenamiento; en la fase 3 el planificador será esta misma clase ampliada.
+  - **Base interna con `virtual run()`** y un nodo plantilla por sistema. El usuario no la ve; cuesta una llamada indirecta por sistema y frame, y el nodo puede exponer los bitsets de acceso de su query.
+  - **Orden de registro.** `schedule.run()` ejecuta cada sistema y aplica su buffer al terminar, si tiene comandos (D-09).
+  - **Alcance de la fase 2:** una query por sistema; varias instancias del mismo tipo de sistema; no se quitan ni se desactivan sistemas.
+- **Consecuencias:**
+  - El estado de una lambda va en su captura. Capturar por referencia algo que muere antes que el `Schedule` deja una referencia colgando; para estado propio, mejor capturar por valor (`mutable`) o usar una struct.
+  - Los términos se escriben en `add<...>` aunque el sistema sea una struct.
+  - Lo que un sistema lee a través del `const World&` no aparece en los modos de acceso de su query: en la fase 3 el planificador no lo ve. Hay que documentarlo o restringirlo entonces.
+  - Un sistema no ve sus propios cambios estructurales hasta terminar; el siguiente sistema ya los ve aplicados.
+  - El orden de registro da un resultado determinista. En la fase 3, el grafo de dependencias tendrá que respetarlo cuando dos sistemas choquen en sus accesos.
+  - Los benchmarks del dummy (#20) se portan registrando cada sistema en un `Schedule`: `registerSystem` pasa a ser `add` y el `update` de cada sistema, `run`.
+- **Mejoras futuras:**
+  - leer los términos de `S::Terms` cuando una struct los declare, para no repetirlos en `add`;
+  - varias queries por sistema (por ejemplo, colisiones entre dos grupos);
+  - quitar y desactivar sistemas;
+  - firma flexible si resulta incómoda en la práctica.
+- **Implementación (2026-12-09, #19):**
+  - **`schedule.hpp`:** `detail::SystemBase`, `detail::SystemNode<F, Terms...>` y `Schedule`.
+  - **Borrado de tipo con una base virtual:**
+    - `SystemBase` tiene el nombre y los bitsets `read` y `write`, públicos para que el planificador los lea sin conocer el tipo del sistema, y dos funciones virtuales puras: `run(const World&)` y `apply()`. El destructor es virtual: destruir un nodo por la base ejecuta el destructor de su `CommandBuffer`, que descarta los comandos pendientes.
+    - Su constructor es `protected`: solo lo construye un nodo.
+    - `SystemNode` es `final` y guarda por valor el callable (`std::decay_t<F>`), su `Query<Terms...>` y su `CommandBuffer`. Copia los modos de acceso de la query a la base al construirse.
+  - **Ejecutar y aplicar por separado:** `run()` solo llama al sistema y `apply()` aplica su buffer, si tiene comandos (`CommandBuffer::empty()`). En la fase 2 `Schedule::run()` llama a los dos seguidos; en la fase 3 el planificador podrá mover los `apply()` a las barreras sin tocar los sistemas.
+  - **Cómo llega el callable al nodo:** `add` deduce `F` con una referencia universal y crea `SystemNode<F, Terms...>` con `F` tal cual. Un lvalue da `F = Lambda&`: el constructor del nodo (`F&&`) lo acepta y lo copia. Un rvalue da `F = Lambda` y se mueve. Instanciar el nodo con `std::decay_t<F>` rompería el caso lvalue, porque `F&&` en una plantilla de clase no es una referencia universal.
+  - **`Schedule`:** guarda un `World*` (se puede mover, como `Query` y `CommandBuffer`) y un `std::vector<std::unique_ptr<SystemBase>>` en orden de registro. Al crecer el vector solo se mueven los punteros; los nodos no cambian de dirección. No se puede copiar; el movimiento es el generado por el compilador.
+  - **Comprobaciones:**
+    - la firma, al compilar: `std::is_invocable_v<std::decay_t<F>&, Query<Terms...>&, CommandBuffer&, const World&>`, con el callable como lvalue no `const`, que es como lo llama el nodo (una lambda `mutable` debe pasar). Con una lambda genérica (`auto& q`), un error dentro de su cuerpo aparece antes que la aserción;
+    - los términos, por las aserciones de `Query`;
+    - en debug: nombres repetidos en un mismo `Schedule`, y un flag `running` (no atómico: un `Schedule` se ejecuta en un solo hilo) que impide llamar a `add` o a `run` desde dentro de un sistema.
+  - **Coste:** dos llamadas virtuales por sistema y frame, fuera del bucle de entidades. Dentro del nodo el tipo del sistema se conoce y la llamada se puede inlinear. Pendiente de medir en la #20 con un `Schedule` de sistemas vacíos.
+  - **Limitación conocida:** un sistema puede capturar el `World&` y hacer cambios estructurales directos fuera de un `each`. No se detecta (solo dentro de una iteración, con `iterating`); queda documentado en `add`. Detectarlo exigiría otro contador en `World`.
+  - **Sin hacer en esta issue:** varias queries por sistema, quitar o desactivar sistemas, leer los términos de `S::Terms`, medir el tiempo de cada sistema por su nombre.
 
 ---
 
