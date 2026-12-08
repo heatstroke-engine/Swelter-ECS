@@ -175,7 +175,7 @@ namespace Swelter
      * detail::CommandArena and moved into the target archetype during apply(). Empty tag
      * components are tracked through the bundle ID without allocating storage in the arena.
      *
-     * @note Non-copyable and non-movable.
+	 * @note Non-copyable, move-only. Move-assigning a buffer with pending commands emits a warning and discards them.
      * @warning Must not outlive the World it references.
      * @warning Not thread-safe: each thread must record into its own buffer.
      */
@@ -220,7 +220,7 @@ namespace Swelter
          * Does not allocate arena memory until a non-tag component value is recorded.
          * @param world World where recorded commands will be applied.
          */
-        CommandBuffer(Swelter::World& world) noexcept :
+        explicit CommandBuffer(Swelter::World& world) noexcept :
             world(&world),
             commands(),
             refs(),
@@ -353,7 +353,7 @@ namespace Swelter
         /**
          * @brief Records the destruction of @p entity.
          *
-         * If @p entity is no longer valid when apply() runs, the command is silently ignored.
+         * If @p entity is no longer valid when apply() runs, raises a warning and does nothing.
          * @param entity Entity to destroy.
          */
         void destroy(Entity entity)
