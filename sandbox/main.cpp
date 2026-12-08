@@ -2227,7 +2227,7 @@ void testCommandBufferOperations()
         {
             Swelter::World w;
             const Entity e = w.create(Position{}, Tracked{ 1 });
-            const Entity other = w.create(Position{}, Tracked{ 2 });
+            [[maybe_unused]] const Entity other = w.create(Position{}, Tracked{ 2 });
             Swelter::CommandBuffer cb(w);
 
             cb.destroy(e);
@@ -2445,7 +2445,7 @@ void testCommandBufferOrder()
     {
         Swelter::World w;
         const Entity e = w.create(Position{});
-        const Entity other = w.create(Position{ 9.f, 9.f });
+        [[maybe_unused]] const Entity other = w.create(Position{ 9.f, 9.f });
         Swelter::CommandBuffer cb(w);
 
         cb.destroy(e);
@@ -2463,6 +2463,39 @@ void testCommandBufferOrder()
         cb.remove<Health>(e);
         cb.apply();
         debugAssertion(w.isLive(e) && w.get<Position>(e).x == 1.f && !w.has<Health>(e));
+    }
+
+    // A reserved entity destroyed directly before apply(): create is ignored and its values destroyed (this prints a warning)
+    {
+        Swelter::World w;
+        Swelter::CommandBuffer cb(w);
+
+        const Entity e = cb.create(Position{}, Tracked{ 1 }, Name{ longName(1) });
+        w.destroy(e);
+        debugAssertion(!w.valid(e));
+        debugAssertion(Tracked::alive == alive_before + 1);     // the value still waits in the buffer
+
+        cb.apply();
+        debugAssertion(!w.valid(e));
+        debugAssertion(Tracked::alive == alive_before);
+    }
+
+    // A reserved entity destroyed directly and the buffer discarded: its id is not released twice
+    {
+        Swelter::World w;
+        Entity e = Swelter::NULL_ENTITY;
+        {
+            Swelter::CommandBuffer cb(w);
+            e = cb.create(Position{}, Tracked{ 1 });
+            w.destroy(e);
+        }                                                       // discard() must skip the dead entity
+        debugAssertion(Tracked::alive == alive_before);
+
+        // The index is in the free list only once: two new entities get different indices
+        [[maybe_unused]] const Entity a = w.create();
+        [[maybe_unused]] const Entity b = w.create();
+        debugAssertion(a.index == e.index && a.generation == e.generation + 1);
+        debugAssertion(b.index != a.index);
     }
 
     debugAssertion(Tracked::alive == alive_before);
@@ -2658,7 +2691,7 @@ void testCommandBufferMove()
         {
             Swelter::CommandBuffer a(w);
             // A short string points to itself: it would break if the bytes of the arena were copied
-            const Entity created = a.create(Position{ 3.f, 4.f }, Tracked{ 1 }, Name{ std::string{ "hi" } });
+            [[maybe_unused]] const Entity created = a.create(Position{ 3.f, 4.f }, Tracked{ 1 }, Name{ std::string{ "hi" } });
             a.add(existing, Tracked{ 2 });
             debugAssertion(Tracked::alive == alive_before + 2);
 
@@ -2706,7 +2739,7 @@ void testCommandBufferMove()
             Swelter::CommandBuffer a(w);
             Swelter::CommandBuffer b(w);
 
-            const Entity lost = b.create(Position{}, Tracked{ 1 });
+            [[maybe_unused]] const Entity lost = b.create(Position{}, Tracked{ 1 });
             a.add(e, Tracked{ 2 });
             debugAssertion(Tracked::alive == alive_before + 2);
 
@@ -2727,7 +2760,7 @@ void testCommandBufferMove()
         Swelter::CommandBuffer a(w);
         Swelter::CommandBuffer& alias = a;      // through a reference, to avoid the self-move warning
 
-        const Entity e = a.create(Position{ 6.f, 6.f }, Tracked{ 1 });
+        [[maybe_unused]] const Entity e = a.create(Position{ 6.f, 6.f }, Tracked{ 1 });
         a = std::move(alias);
         debugAssertion(Tracked::alive == alive_before + 1);     // still pending, nothing was discarded
 
@@ -2742,7 +2775,7 @@ void testCommandBufferMove()
         std::vector<Swelter::CommandBuffer> buffers;
 
         buffers.emplace_back(w);
-        const Entity e = buffers[0].create(Position{ 1.f, 1.f }, Name{ std::string{ "hi" } }, Tracked{ 1 });
+        [[maybe_unused]] const Entity e = buffers[0].create(Position{ 1.f, 1.f }, Name{ std::string{ "hi" } }, Tracked{ 1 });
         for (int i{}; i < 8; ++i)
         {
             buffers.emplace_back(w);        // reallocates several times

@@ -23,7 +23,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)          # usa -std=c++23 puro, no -std=gnu++23
 
 set(CXX_FLAGS_COMUNES "")
 if(MSVC)
-    list(APPEND CXX_FLAGS_COMUNES /W4 /std:c++latest)
+    list(APPEND CXX_FLAGS_COMUNES /W4)
 else()
     list(APPEND CXX_FLAGS_COMUNES -Wall -Wextra -Wpedantic)
 endif()

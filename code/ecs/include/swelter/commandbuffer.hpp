@@ -13,12 +13,11 @@
 #include <memory>
 #include <cstring>
 #include <vector>
-#include <algorithm>
 #include <cstddef>
-#include <bit> 
-#include <cstdint> 
-#include <type_traits> 
-#include <utility> 
+#include <bit>
+#include <cstdint>
+#include <type_traits>
+#include <utility>
 
 namespace Swelter
 {
@@ -67,6 +66,10 @@ namespace Swelter
              */
             CommandArena() = default;
 
+            /**
+             * @brief Takes the blocks of @p other. The blocks don't move, so the values built in them stay valid.
+             * @param other Arena to move from. It is left without blocks, like a new one.
+             */
             CommandArena(CommandArena&& other) noexcept
                 : blocks(std::move(other.blocks)),
                   current(other.current),
@@ -76,6 +79,14 @@ namespace Swelter
                 other.offset = 0;
             }
 
+            /**
+             * @brief Frees the blocks of this arena and takes the ones of @p other.
+             *
+             * It doesn't destroy anything: the objects built in this arena must be destroyed before.
+             * Self-assignment does nothing.
+             * @param other Arena to move from. It is left without blocks, like a new one.
+             * @return Reference to this arena.
+             */
             CommandArena& operator=(CommandArena&& other) noexcept
             {
                 if(this != &other)
@@ -178,13 +189,13 @@ namespace Swelter
      * detail::CommandArena and moved into the target archetype during apply(). Empty tag
      * components are tracked through the bundle ID without allocating storage in the arena.
      *
-	 * @note Non-copyable, move-only. Move-assigning a buffer with pending commands emits a warning and discards them.
+     * @note Non-copyable, move-only. Move-assigning a buffer with pending commands emits a warning and discards them.
      * @warning Must not outlive the World it references.
      * @warning Not thread-safe: each thread must record into its own buffer.
      */
     class CommandBuffer
     {
-    public:
+    private:
         /**
          * @brief Kind of deferred structural operation.
          */
@@ -217,6 +228,7 @@ namespace Swelter
             void* data; ///< Address of the constructed value inside the arena.
         };
 
+    public:
         /**
          * @brief Creates an empty command buffer bound to @p world.
          *
@@ -306,7 +318,9 @@ namespace Swelter
         {
             for (Command& cmd : commands)
             {
-                if (cmd.op == CREATE)
+                // The reserved entity may have been destroyed before (World::destroy accepts it):
+                // releasing it again would put its index twice in the free list.
+                if (cmd.op == CREATE && world->valid(cmd.entity))
                 {
                     world->table.release(cmd.entity);
                 }
@@ -343,11 +357,11 @@ namespace Swelter
 
             ([&]() {
                 using T = std::remove_cvref_t<Ts>;
-                const ComponentInfo cmp_info = CmpRegistry::info<T>();
+
                 if constexpr (!std::is_empty_v<T>)
                 {
                     ValueRef& ref = refs.emplace_back();
-                    ref.data = arena.allocate(cmp_info.size, cmp_info.align);
+                    ref.data = arena.allocate(sizeof(T), alignof(T));
                     ref.id = CmpRegistry::id<T>();
                     std::construct_at(static_cast<T*>(ref.data), std::forward<Ts>(values));
                     ++cmd.value_count;
@@ -390,11 +404,11 @@ namespace Swelter
 
             ([&]() {
                 using T = std::remove_cvref_t<Ts>;
-                const ComponentInfo cmp_info = CmpRegistry::info<T>();
+
                 if constexpr (!std::is_empty_v<T>)
                 {
                     ValueRef& ref = refs.emplace_back();
-                    ref.data = arena.allocate(cmp_info.size, cmp_info.align);
+                    ref.data = arena.allocate(sizeof(T), alignof(T));
                     ref.id = CmpRegistry::id<T>();
                     std::construct_at(static_cast<T*>(ref.data), std::forward<Ts>(values));
                     ++cmd.value_count;
@@ -406,7 +420,7 @@ namespace Swelter
          * @brief Records the removal of one or more components from @p entity.
          *
          * All components in the call are removed in a single archetype move. If @p entity
-		 * is not live when apply() runs, raises a warning and does nothing.
+         * is not live when apply() runs, raises a warning and does nothing.
          *
          * @tparam Ts Component types to remove.
          * @param entity Target entity.
@@ -465,8 +479,8 @@ namespace Swelter
             {
             case CREATE:
             {
-				if (world->valid(cmd.entity))
-				{
+                if (world->valid(cmd.entity))
+                {
                     EntityLocation e_loc = world->materializeEntity(cmd.entity, cmd.bundle);
                     RowLocation loc = e_loc.location;
                     Archetype* arch = world->archetypes[e_loc.archetype].get();
@@ -485,12 +499,12 @@ namespace Swelter
                         }
                         cmp_info.destroy(ref.data);
                     }
-				}
+                }
                 else
                 {
                     // Arena build components need to be destroyed anyway.
                     warning("CommandBuffer: create() called for an invalid entity");
-					destroyValues(cmd);
+                    destroyValues(cmd);
                 }
                 break;
 
@@ -503,7 +517,7 @@ namespace Swelter
                 }
                 else 
                 {
-					warning("CommandBuffer: destroy() called for an invalid entity");
+                    warning("CommandBuffer: destroy() called for an invalid entity");
                 }
                 break;
             }
@@ -538,7 +552,7 @@ namespace Swelter
                         {
                             cmp_info.move_construct(dst, ref.data);
                         }
-							
+                            
                         
                         cmp_info.destroy(ref.data);
 
@@ -547,7 +561,7 @@ namespace Swelter
                 else
                 { 
                     // Arena build components need to be destroyed anyway.
-				    warning("CommandBuffer: add() called for an invalid entity"); 
+                    warning("CommandBuffer: add() called for an invalid entity"); 
                     destroyValues(cmd);
 
                 }

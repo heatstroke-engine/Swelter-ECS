@@ -117,27 +117,6 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - **El vector guarda `std::unique_ptr<Archetype>`**: un arquetipo no se puede copiar ni mover, y así su dirección no cambia cuando el vector crece mientras se crean arquetipos nuevos.
   - **El arquetipo raíz** (sin componentes) se crea con el mundo y siempre tiene el ID 0. Toda entidad sale de él.
 
-  - **Implementación (2026-12-07, #18):**
-  - **Reserva y materialización separadas (`EntityTable` y `World`):**
-    - `reserveEntity()` reserva el ID al momento en la tabla (`valid()` es `true`), pero deja la entidad sin arquetipo (`isPlaced()` es `false`).
-    - Al aplicar el buffer, `materializeEntity()` la coloca directamente en el arquetipo del bundle inicial y `table.place()` rellena su ubicación.
-    - En el mundo, `get`, `has`, `add`, `remove` y `destroy` exigen una entidad colocada; una entidad solo reservada no se puede consultar hasta que se aplica el buffer.
-  - **Formato del buffer:**
-    - Buffer lineal de bytes (`std::vector<std::byte>`) reutilizable entre frames (`clear()` mantiene la capacidad reservada).
-    - Cada comando escribe una cabecera con la operación, la entidad y el `BundleId` (o los datos de payload alineados) seguida de los valores de los componentes, construidos en el sitio dentro del buffer.
-    - Los valores se mueven al arquetipo al aplicar y se destruyen mediante `ComponentInfo` (D-03). Si el buffer se limpia o se destruye sin haberse aplicado, se recorren los comandos pendientes para destruir los componentes no triviales y evitar fugas.
-  - **Bundles desde el primer día:**
-    - `cmd.create(cs...)`, `cmd.add(e, cs...)` y `cmd.remove<Ts...>(e)` trabajan con bundles igual que `World` (D-07), apoyándose en `materializeEntity`, `moveWithBundle` y `moveWithoutBundle`.
-    - `cmd.create(cs...)` materializa la entidad directamente en su arquetipo final. Fusionar varios comandos separados sobre la misma entidad (`create` seguido de varios `add`) se mantiene como mejora futura.
-  - **Entidades muertas o no válidas al aplicar:**
-    - Antes de ejecutar cada comando se comprueba el estado de la entidad en la tabla. Si ya fue destruida (incluso por un comando anterior del mismo buffer), el comando se ignora con un warning en debug y sus datos pendientes se destruyen.
-  - **Protección durante la iteración:**
-    - `World` mantiene un contador `std::atomic<std::uint16_t> iterating{0}` compilado solo en `HS_DEBUG_MODE` (atómico ya pensando en la fase 3).
-    - `Query::eachChunk` lo incrementa durante el recorrido y los cambios estructurales directos de `World` comprueban `iterating == 0` con `debugAssertion`.
-  - **Pendiente para los sistemas y la fase 3:**
-    - De momento el usuario crea y aplica el `CommandBuffer` manualmente; la asignación de un buffer por sistema y los puntos de sincronización entran con los sistemas y D-10.
-    - La clave de ordenación (*sort key*) para garantizar determinismo con varios hilos queda para la fase 3.
-
 ### D-05 — Almacenamiento de un arquetipo: chunks de tamaño fijo con layout SoA
 - **Estado / Fase / Fecha:** Aceptada · Fase 2 · 2026-10-21
 - **Contexto:** cómo se guardan las filas de un arquetipo. El diseño tiene que encajar con el job system de la fase 3.
@@ -323,6 +302,36 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - **Requisito para la fase 3: resultado determinista.** Con buffers por hilo, el orden de aplicación no puede depender de la planificación: cada comando lleva una clave estable (por ejemplo, el índice del chunk, como la *sort key* de Unity) y se ordena antes de aplicar. Necesario para un RTS con lockstep determinista.
   - Cada punto de sincronización será una barrera en la fase 3: cuantos menos, más paralelismo.
 - **Mejoras futuras:** agrupar comandos que hacen la misma transición (transiciones por lotes, D-07) y fusionar los comandos de una misma entidad en una sola mudanza.
+- **Implementación (2026-12-08, #18):**
+  - **Formato: cabeceras y valores separados, no un buffer lineal de bytes.**
+    - `std::vector<Command>` con `{operación, entidad, BundleId, primer valor, número de valores}`, en el orden en que se graban.
+    - `std::vector<ValueRef>` con `{CmpId, dirección}` de cada valor que no es tag. Los tags solo van en el bundle y no ocupan memoria.
+    - Los valores se construyen en un `CommandArena`.
+    - Motivo: un `std::vector<std::byte>` copia sus bytes al crecer, y eso rompe los valores que apuntan a sí mismos, como un `std::string` corto (SSO). Además, separar las cabeceras deja `apply()` como un recorrido lineal de un vector.
+  - **`CommandArena` (bump allocator por bloques):**
+    - Bloques de tamaño fijo (`CHUNK_SIZE`, alineados a `COLUMN_ALIGN`) que no se mueven nunca. Reservar es alinear y avanzar un cursor; si no cabe, se pasa al siguiente bloque.
+    - `clear()` reinicia el cursor y conserva los bloques: un buffer reutilizado no vuelve a reservar memoria cuando alcanza su tamaño máximo.
+    - El primer bloque se reserva en el primer `allocate()`. Un sistema que no graba comandos no gasta memoria.
+    - Solo gestiona bytes: construir y destruir los valores le toca al buffer.
+  - **`move_assign` en `ComponentInfo` (D-03).** Un `add` sobre un componente que la entidad ya tiene asigna el valor en su sitio. Si el tipo no se puede asignar, lo destruye y lo reconstruye. Se eligió frente a destruir y reconstruir siempre porque asignar es más barato y reutiliza la memoria del valor anterior.
+  - **Reserva y materialización separadas (`EntityTable` y `World`):**
+    - `cmd.create()` reserva el ID al momento con `reserveEntity()`: `valid()` es `true`, pero la entidad no está colocada (`isLive()` es `false`).
+    - Al aplicar, `materializeEntity()` la coloca directamente en el arquetipo de su bundle, sin arquetipos intermedios.
+    - `get`, `has`, `add` y `remove` de `World` exigen una entidad colocada. `destroy` acepta también una reservada y libera su ID.
+  - **Bundles:** `cmd.create(cs...)`, `cmd.add(e, cs...)` y `cmd.remove<Ts...>(e)` son un solo comando y una sola mudanza, igual que en `World` (D-07), con `materializeEntity`, `moveWithBundle` y `moveWithoutBundle`. Fusionar comandos separados de una misma entidad sigue como mejora futura.
+  - **Comandos sobre entidades no válidas al aplicar:**
+    - `create` y `destroy` comprueban `valid()`; `add` y `remove`, `isLive()`.
+    - Si la entidad ya no existe (también si la destruyó un comando anterior del mismo buffer), el comando se ignora con un `warning` en debug y sus valores se destruyen igualmente.
+  - **Ciclo de vida del buffer:**
+    - `apply()` mueve los valores al mundo, los destruye en el arena y vacía el buffer sin liberar sus bloques.
+    - `discard()` destruye los valores pendientes y libera los IDs reservados por `create` que sigan vivos (una entidad reservada pudo destruirse antes con `World::destroy`).
+    - El destructor llama a `discard()` y avisa si quedaban comandos.
+    - Se puede mover y no copiar. Los bloques no se mueven, así que las direcciones de los valores siguen siendo válidas. El origen queda vacío, ligado al mismo mundo y reutilizable. Asignar sobre un buffer con comandos pendientes los descarta con un aviso.
+  - **Protección durante la iteración:** `World` tiene un contador `std::atomic<std::uint16_t> iterating{0}`, solo en `HS_DEBUG_MODE` (atómico ya pensando en la fase 3). `Query::eachChunk` lo incrementa mientras recorre; los cambios estructurales de `World` y `CommandBuffer::apply()` comprueban que vale 0 con `debugAssertion`.
+  - **Sin hacer en esta issue:**
+    - el usuario crea y aplica el buffer a mano; un buffer por sistema y los puntos de sincronización llegan con los sistemas y D-10;
+    - la clave de ordenación (*sort key*) para el determinismo con varios hilos queda para la fase 3;
+    - grabar desde varios hilos: `reserveEntity()` y el registro no son seguros con hilos.
 
 ### D-11 — IDs de entidad y tabla de ubicaciones
 - **Estado / Fase / Fecha:** Aceptada · Fase 2 · 2026-10-21

@@ -4,6 +4,55 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 
 ---
 
+## 2026-12-08 (#18)
+
+**Fase:** Fase 2 - ECS de arquetipos (implementación)
+
+**Tiempo invertido:** ~10 horas
+
+### Qué he hecho hoy
+- Terminada la #18 (command buffers) en `commandbuffer.hpp`:
+  - `CommandArena`: bump allocator por bloques fijos que no se mueven, con el primer bloque reservado al primer uso y `clear()` que conserva los bloques.
+  - `CommandBuffer` con `create`, `destroy`, `add` y `remove` por bundles, `apply()` en el orden de grabación y `discard()`.
+  - Comandos sobre entidades no válidas: se ignoran con un `warning` y sus valores se destruyen.
+  - Buffer movible: el origen queda vacío y reutilizable; asignar sobre un buffer con comandos pendientes los descarta con aviso.
+- En `World`:
+  - contador `iterating` (solo en debug) que prohíbe los cambios estructurales mientras se itera;
+  - `reserveEntity`, `materializeEntity`, `moveWithBundle` y `moveWithoutBundle` como piezas comunes de `World` y del buffer;
+  - `isLive()`: la entidad existe y está colocada en un arquetipo.
+- `move_assign` en `ComponentInfo` y `cmpIdToColumnId` en `Archetype`.
+- Compilación con MSVC: sin `constinit` en los vectores estáticos del registro y del pool de chunks.
+- Pruebas en el sandbox: arena, operaciones, `add`, orden de los comandos, ciclo de vida, movimiento y cambios grabados dentro de `each`.
+- Revisión final:
+  - `discard()` ya no libera dos veces el ID de una entidad reservada que se destruyó antes;
+  - dos pruebas nuevas para ese caso;
+  - tipos internos del buffer privados, Doxygen del movimiento del arena, avisos de release y la implementación en D-09.
+
+### Decisiones de diseño
+- Las de la implementación de D-09. Las más importantes:
+  - cabeceras y valores en vectores separados, con los valores en un arena de bloques fijos en vez de un `vector<byte>`;
+  - `move_assign` en `ComponentInfo` en vez de destruir y reconstruir siempre;
+  - el primer bloque del arena se reserva al primer uso, para que un buffer sin comandos no reserve memoria cada frame;
+  - el contador de iteración solo existe en debug, y es atómico pensando en la fase 3.
+
+### Problemas / bloqueos
+- Con un `vector<byte>`, un `std::string` corto se rompía al crecer el vector: apunta a sí mismo.
+- Al hacer el arena perezoso, el movimiento por defecto dejaba `current` y `offset` en el origen, y el siguiente `allocate` leía fuera del vector.
+- MSVC no acepta los `constinit` de los vectores estáticos.
+- `discard()` liberaba el ID reservado sin comprobar si seguía vivo: con un `World::destroy` previo, el índice entraba dos veces en la lista de libres.
+
+### Aprendizajes
+- Un allocator que reparte memoria no puede mover lo que ya ha repartido si los objetos pueden apuntar a sí mismos.
+- Un movimiento por defecto mueve los miembros, pero los enteros solo se copian: el origen se queda con su valor antiguo.
+- Reservar un ID y colocar la entidad son pasos distintos. Separarlos es lo que permite devolver la entidad al grabar el comando.
+
+### Próximos pasos
+- Benchmarks (#20): comparar con el ECS dummy y con EnTT.
+- Sistemas y un buffer por sistema (D-10).
+- Pendientes menores: helper común para grabar valores en `create`/`add`, `sizeof`/`alignof` en vez de consultar el registro, y revisar en MSVC si `target_compile_features(cxx_std_23)` basta sin `/std:c++latest`.
+
+---
+
 ## 2026-11-25 (#17)
 
 **Fase:** Fase 2 - ECS de arquetipos (implementación)
