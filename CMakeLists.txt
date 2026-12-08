@@ -78,6 +78,8 @@ target_link_libraries(hs_ecs INTERFACE hs_mp hs_utils)
 # =========================================================================
 option(HSECS_BUILD_SANDBOX "Compilar el ejecutable de pruebas sandbox" ON)
 
+option(HSECS_BUILD_TESTS "Compilar el ejecutable de tests unitarios" ON)
+
 option(HSECS_BUILD_BENCHMARKS "Compilar el ejecutable de Google benchmarks" OFF)
 
 option(HSECS_BUILD_ENTT_BENCHMARKS "Compilar el ejecutable de Google benchmarks con EnTT" OFF)
@@ -86,6 +88,35 @@ if(HSECS_BUILD_SANDBOX)
     add_executable(hsecs_sandbox sandbox/main.cpp)
     target_link_libraries(hsecs_sandbox PRIVATE hs_ecs)
     target_compile_options(hsecs_sandbox PRIVATE ${CXX_FLAGS_COMUNES})
+endif()
+
+# =========================================================================
+# 5) TESTS UNITARIOS
+#    Un ejecutable aparte con todos los tests (tests/). Cada archivo es una
+#    suite; para añadir uno nuevo, se lista aquí.
+#    Se ejecuta directamente (hsecs_tests [filtro]) o con ctest.
+# =========================================================================
+if(HSECS_BUILD_TESTS)
+    add_executable(hsecs_tests
+        tests/main.cpp
+        tests/test.hpp
+        tests/common.hpp
+        tests/test_storage.cpp
+        tests/test_world.cpp
+        tests/test_typetraits.cpp
+        tests/test_query.cpp
+        tests/test_commandbuffer.cpp
+        tests/test_schedule.cpp
+    )
+    target_link_libraries(hsecs_tests PRIVATE hs_ecs)
+    target_compile_options(hsecs_tests PRIVATE ${CXX_FLAGS_COMUNES})
+
+    # Los tests usan los accesos debug* y las aserciones del ECS, así que siempre
+    # se compilan en modo debug, también en Release (Release prueba el código optimizado).
+    target_compile_definitions(hsecs_tests PRIVATE HS_DEBUG_MODE)
+
+    enable_testing()
+    add_test(NAME swelter_tests COMMAND hsecs_tests)
 endif()
 
 if(HSECS_BUILD_BENCHMARKS OR HSECS_BUILD_ENTT_BENCHMARKS)
