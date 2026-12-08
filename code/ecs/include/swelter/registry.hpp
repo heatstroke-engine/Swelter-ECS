@@ -266,7 +266,7 @@ namespace Swelter
             #if _MSC_VER 
             static inline std::vector<std::vector<CmpId_t>> bundles{}; ///< Sorted component IDs of each bundle, indexed by ID. TODO: Use mutex. constinit removed due to MSVC compile error: "inline variables cannot be declared constinit"
             #else
-			inline static constinit std::vector<std::vector<CmpId_t>> bundles{}; ///< Sorted component IDs of each bundle, indexed by ID. TODO: Use mutex. constinit removed due to MSVC compile error: "inline variables cannot be declared constinit"
+			inline static constinit std::vector<std::vector<CmpId_t>> bundles{}; ///< Sorted component IDs of each bundle, indexed by ID. TODO: Use mutex.
             #endif
     };
 }

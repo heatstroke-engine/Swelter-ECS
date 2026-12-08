@@ -15,7 +15,10 @@
 #include <vector>
 #include <algorithm>
 #include <cstddef>
-#include <bit>
+#include <bit> 
+#include <cstdint> 
+#include <type_traits> 
+#include <utility> 
 
 namespace Swelter
 {
@@ -215,7 +218,7 @@ namespace Swelter
         };
 
         /**
-         * @brief Creates an empty command buffer bound to @p world->
+         * @brief Creates an empty command buffer bound to @p world.
          *
          * Does not allocate arena memory until a non-tag component value is recorded.
          * @param world World where recorded commands will be applied.
@@ -242,7 +245,8 @@ namespace Swelter
             refs(std::move(other.refs)),
             arena(std::move(other.arena))
         {
-
+            other.commands.clear();
+            other.refs.clear();
         }
 
         /**
@@ -268,6 +272,9 @@ namespace Swelter
                 commands = std::move(other.commands);
                 refs = std::move(other.refs);
                 arena = std::move(other.arena);
+
+                other.commands.clear();
+                other.refs.clear();
             }
 
             return *this;
@@ -399,7 +406,7 @@ namespace Swelter
          * @brief Records the removal of one or more components from @p entity.
          *
          * All components in the call are removed in a single archetype move. If @p entity
-         * is not live when apply() runs, the command is silently ignored.
+		 * is not live when apply() runs, raises a warning and does nothing.
          *
          * @tparam Ts Component types to remove.
          * @param entity Target entity.
@@ -419,7 +426,7 @@ namespace Swelter
          * temporary value in the arena (including those belonging to skipped commands), and
          * clears the buffer while retaining arena blocks for reuse.
          *
-         * @warning Must not be called while iterating a query on the bound world->
+         * @warning Must not be called while iterating a query on the bound world.
          */
         void apply();
 
@@ -447,7 +454,7 @@ namespace Swelter
         detail::CommandArena arena;    ///< Linear allocator holding the recorded component values.
     };
 
-    void inline CommandBuffer::apply()
+    inline void CommandBuffer::apply()
     {
         #ifdef HS_DEBUG_MODE
             debugAssertion(world->iterating == 0, "CommandBuffer::apply called in the middle of an iteration.");

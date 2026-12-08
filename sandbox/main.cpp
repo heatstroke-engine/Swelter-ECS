@@ -2643,6 +2643,118 @@ void testCommandBufferLifetime()
     }
 }
 
+// CommandBuffer: move construction and move assignment. The pending commands travel with the
+// values, which live in arena blocks that never move.
+void testCommandBufferMove()
+{
+    using Swelter::Entity;
+
+    [[maybe_unused]] const int alive_before = Tracked::alive;
+
+    // Move construction: nothing is copied, rebuilt or destroyed, and the values keep their addresses
+    {
+        Swelter::World w;
+        const Entity existing = w.create(Position{ 1.f, 2.f });
+        {
+            Swelter::CommandBuffer a(w);
+            // A short string points to itself: it would break if the bytes of the arena were copied
+            const Entity created = a.create(Position{ 3.f, 4.f }, Tracked{ 1 }, Name{ std::string{ "hi" } });
+            a.add(existing, Tracked{ 2 });
+            debugAssertion(Tracked::alive == alive_before + 2);
+
+            Swelter::CommandBuffer b(std::move(a));
+            debugAssertion(Tracked::alive == alive_before + 2);
+
+            b.apply();
+            debugAssertion(w.isLive(created) && w.get<Name>(created).s == "hi" && w.get<Position>(created).x == 3.f);
+            debugAssertion(w.get<Tracked>(created).value == 1 && w.get<Tracked>(existing).value == 2);
+            debugAssertion(Tracked::alive == alive_before + 2);
+
+            // The moved-from buffer is empty, still bound to the same world, and can be reused
+            a.apply();
+            debugAssertion(Tracked::alive == alive_before + 2);
+            [[maybe_unused]] const Entity again = a.create(Position{ 5.f, 5.f });
+            a.apply();
+            debugAssertion(w.isLive(again) && w.get<Position>(again).x == 5.f);
+        }
+    }
+    debugAssertion(Tracked::alive == alive_before);
+
+    // Move assignment over an empty buffer
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{});
+        Swelter::CommandBuffer a(w);
+        Swelter::CommandBuffer b(w);
+
+        a.add(e, Health{ 7.f });
+        b = std::move(a);
+        b.apply();
+        debugAssertion(w.has<Health>(e) && w.get<Health>(e).h == 7.f);
+
+        // The moved-from buffer is still usable
+        a.add(e, Health{ 8.f });
+        a.apply();
+        debugAssertion(w.get<Health>(e).h == 8.f);
+    }
+
+    // Move assignment over a buffer with pending commands: they are discarded (this prints a warning)
+    {
+        Swelter::World w;
+        const Entity e = w.create(Position{});
+        {
+            Swelter::CommandBuffer a(w);
+            Swelter::CommandBuffer b(w);
+
+            const Entity lost = b.create(Position{}, Tracked{ 1 });
+            a.add(e, Tracked{ 2 });
+            debugAssertion(Tracked::alive == alive_before + 2);
+
+            b = std::move(a);
+            debugAssertion(!w.valid(lost));                     // its reserved id was released
+            debugAssertion(Tracked::alive == alive_before + 1); // its value was destroyed, the one from a survives
+
+            b.apply();
+            debugAssertion(w.get<Tracked>(e).value == 2);
+            debugAssertion(Tracked::alive == alive_before + 1);
+        }
+    }
+    debugAssertion(Tracked::alive == alive_before);
+
+    // Self move assignment does nothing
+    {
+        Swelter::World w;
+        Swelter::CommandBuffer a(w);
+        Swelter::CommandBuffer& alias = a;      // through a reference, to avoid the self-move warning
+
+        const Entity e = a.create(Position{ 6.f, 6.f }, Tracked{ 1 });
+        a = std::move(alias);
+        debugAssertion(Tracked::alive == alive_before + 1);     // still pending, nothing was discarded
+
+        a.apply();
+        debugAssertion(w.isLive(e) && w.get<Tracked>(e).value == 1);
+    }
+    debugAssertion(Tracked::alive == alive_before);
+
+    // Buffers in a vector: growing it moves the buffers that were already there, with their pending commands
+    {
+        Swelter::World w;
+        std::vector<Swelter::CommandBuffer> buffers;
+
+        buffers.emplace_back(w);
+        const Entity e = buffers[0].create(Position{ 1.f, 1.f }, Name{ std::string{ "hi" } }, Tracked{ 1 });
+        for (int i{}; i < 8; ++i)
+        {
+            buffers.emplace_back(w);        // reallocates several times
+        }
+
+        buffers[0].apply();
+        debugAssertion(w.isLive(e) && w.get<Name>(e).s == "hi" && w.get<Position>(e).x == 1.f);
+        debugAssertion(Tracked::alive == alive_before + 1);
+    }
+    debugAssertion(Tracked::alive == alive_before);
+}
+
 int main() {
 
     logInit();
@@ -2675,6 +2787,7 @@ int main() {
     testCommandBufferAdd();
     testCommandBufferOrder();
     testCommandBufferLifetime();
+    testCommandBufferMove();
 
     return 0;
 }
