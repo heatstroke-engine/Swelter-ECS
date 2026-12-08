@@ -4,6 +4,54 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 
 ---
 
+## 2026-12-09 (#19)
+
+**Fase:** Fase 2 - ECS de arquetipos (implementación)
+
+**Tiempo invertido:** ~6 horas
+
+### Qué he hecho hoy
+- Cerrada la decisión de sistemas (D-13): callables registrados con sus términos, firma fija `(Query<Terms...>&, CommandBuffer&, const World&)`, con nombre, en una clase `Schedule` aparte de `World` y en orden de registro.
+- Empezada y terminada la #19 en `schedule.hpp`:
+  - `SystemBase`: nombre, modos de acceso y `run`/`apply` virtuales, con destructor virtual.
+  - `SystemNode<F, Terms...>`: guarda el callable, su query y su `CommandBuffer` por valor.
+  - `Schedule`: `add<Terms...>(name, f)` con la comprobación de la firma al compilar y `run()`, que ejecuta cada sistema y aplica su buffer al terminar.
+  - En debug: nombres repetidos y un flag `running` contra `add` o `run` desde dentro de un sistema.
+- `CommandBuffer::empty()`.
+- Pruebas en el sandbox:
+  - el nodo por un puntero a la base;
+  - `add` con lambdas lvalue y rvalue, structs y lambdas `mutable`, y los modos de acceso;
+  - los casos que no deben compilar, comentados;
+  - `run()`: orden, valores vistos al momento, cambios estructurales vistos por el siguiente sistema y no por el propio, estado entre frames, buffer reutilizado y un escenario como `BM_GAMESCENARIO`.
+- Doxygen de `schedule.hpp` e implementación en D-13.
+
+### Decisiones de diseño
+- Las de D-13. Las más importantes:
+  - la opción de flecs (callable con los términos) en vez de una struct con `run`: una struct con `operator()` también vale, así que cubre las dos;
+  - el sistema recibe un `const World&`: puede leer otras entidades, pero los cambios estructurales solo pasan por su buffer;
+  - `Schedule` aparte de `World`, porque en la fase 3 será el planificador;
+  - `run` y `apply` separados en el nodo, para que la fase 3 pueda mover los `apply` sin tocar los sistemas;
+  - el nodo se instancia con `F` tal cual, no con `std::decay_t<F>`.
+
+### Problemas / bloqueos
+- `std::forward(f0)` sin el tipo: no daba error hasta instanciar el nodo, porque una plantilla no se comprueba hasta que se usa.
+- No entendía por qué `F&&` en el constructor del nodo no es una referencia universal: `F` lo fija la clase, no la llamada.
+- `name`, `read` y `write` protegidos: el `Schedule` no hereda de la base, así que no podía leerlos.
+- En `Schedule`: todo era privado por faltar el `public:`, `std::decay<F>` en vez de `std::decay_t<F>` (la aserción fallaba siempre) y `system` en vez de `systems`, que compilaba porque encontraba `std::system`.
+
+### Aprendizajes
+- Borrado de tipo: una base virtual para lo común y una plantilla para lo concreto. La llamada indirecta está por encima del bucle caliente, así que cuesta nanosegundos por sistema y frame, no por entidad.
+- `T&&` solo es una referencia universal cuando `T` se deduce en esa misma llamada.
+- `protected` solo da acceso a las clases derivadas.
+- En una plantilla de función, un pack puede ir delante de otro parámetro si ese se deduce.
+- `std::decay<F>` es el rasgo; `std::decay_t<F>`, el tipo.
+
+### Próximos pasos
+- Commit y PR de la #19.
+- Benchmarks (#20): portar la suite al ECS de arquetipos con un `Schedule` por benchmark, medir el coste fijo de un `Schedule` de sistemas vacíos y comparar con el dummy y con EnTT.
+
+---
+
 ## 2026-12-08 (#18)
 
 **Fase:** Fase 2 - ECS de arquetipos (implementación)

@@ -41,6 +41,64 @@
             }
         },
         {
+            "label": "Build + Run Tests (debug)",
+            "type": "shell",
+            "command": "powershell",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-File", "${workspaceFolder}/scripts/build_and_run_tests.ps1",
+                "-Preset", "debug"
+            ],
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            },
+            "problemMatcher": ["$msCompile"],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            }
+        },
+        {
+            "label": "Build + Run Tests (release)",
+            "type": "shell",
+            "command": "powershell",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-File", "${workspaceFolder}/scripts/build_and_run_tests.ps1",
+                "-Preset", "release"
+            ],
+            "group": "test",
+            "problemMatcher": ["$msCompile"],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            }
+        },
+        {
+            "label": "Build + Run Tests con filtro (debug)",
+            "type": "shell",
+            "command": "powershell",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-File", "${workspaceFolder}/scripts/build_and_run_tests.ps1",
+                "-Preset", "debug",
+                "-Filter", "${input:testFilter}"
+            ],
+            "group": "test",
+            "problemMatcher": ["$msCompile"],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            }
+        },
+        {
             "label": "Build + Run Benchmarks HeatStroke ECS (release)",
             "type": "shell",
             "command": "powershell",
@@ -75,6 +133,14 @@
                 "panel": "shared",
                 "clear": true
             }
+        }
+    ],
+    "inputs": [
+        {
+            "id": "testFilter",
+            "type": "promptString",
+            "description": "Ejecutar solo los tests cuyo Suite.Nombre contenga (p. ej. Query o CommandBuffer.Move)",
+            "default": ""
         }
     ]
 }
