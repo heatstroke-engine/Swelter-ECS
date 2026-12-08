@@ -16,12 +16,15 @@
 #include <memory>
 #include <ranges>
 #include <unordered_map>
+#include <atomic>
 
 namespace Swelter
 {
     // Forward declaration: World::query returns a Query, and Query reads the archetypes of the World (query.hpp)
     template<typename... Terms> requires (Component<MP::base_t<Terms>> && ...)
     class Query;
+
+	class CommandBuffer;
 
     /**
      * @brief Container of entities and their components.
@@ -41,6 +44,8 @@ namespace Swelter
     class World
     {
         template<typename... Terms> requires (Component<MP::base_t<Terms>> && ...) friend class Query;
+
+        friend class CommandBuffer;
 
         public:
             static const ArchetypeId_t ROOT_ARCHETYPE = 0U;     ///< Archetype without components, where every entity starts.
@@ -73,13 +78,16 @@ namespace Swelter
                 requires (Component<std::remove_cvref_t<Ts>> && ...)
             Entity create(Ts&&... values)
             {
+                #ifdef HS_DEBUG_MODE
+                debugAssertion(iterating == 0, "Structural change while iterating: use a CommandBuffer");
+                #endif
                 compileTimeAssertion(MP::is_unique_v<std::remove_cvref_t<Ts>...>);
 
-                ArchetypeId_t destination = archetypeWithBundle(ROOT_ARCHETYPE,BundleRegistry::id<Ts...>());
-                Archetype* arch =  archetypes[destination].get();
-                
                 Entity new_e = table.reserve();
-                RowLocation loc = arch->addRow(new_e);
+
+                EntityLocation e_loc = materializeEntity(new_e, BundleRegistry::id<Ts...>());
+                [[maybe_unused]] RowLocation loc = e_loc.location;
+                [[maybe_unused]] Archetype* arch = archetypes[e_loc.archetype].get();
 
                 ([&]() {
                     if constexpr (!std::is_empty_v<std::remove_cvref_t<Ts>>) {
@@ -87,8 +95,6 @@ namespace Swelter
                     }
                 }(), ...);
 
-                table.place(new_e, destination, loc);
-                
                 return new_e;
             }
 
@@ -104,6 +110,10 @@ namespace Swelter
              */
             void destroy(const Entity& e)
             {
+                #ifdef HS_DEBUG_MODE
+                debugAssertion(iterating == 0, "Structural change while iterating: use a CommandBuffer");
+                #endif
+
                 if(runTimeAssertion(table.isAlive(e)))
                 {
                     if(table.isPlaced(e))
@@ -127,6 +137,16 @@ namespace Swelter
             bool valid(const Entity e) const noexcept
             {
                 return table.isAlive(e);
+            }
+
+            /**
+             * @brief Checks whether an entity is alive and placed in this world.
+             * @param e Entity to check.
+             * @return true if @p e was created and not destroyed (its generation matches) and is placed.
+             */
+            bool isLive(const Entity e) const noexcept
+            {
+                return table.isAlive(e) && table.isPlaced(e);
             }
 
             /**
@@ -213,15 +233,20 @@ namespace Swelter
             template<typename... Ts> requires (sizeof...(Ts) > 0 && (Component<std::remove_cvref_t<Ts>> && ...))
             void add(const Entity e, Ts&&... values)
             {
+                #ifdef HS_DEBUG_MODE
+                debugAssertion(iterating == 0, "Structural change while iterating: use a CommandBuffer");
+                #endif
+
                 compileTimeAssertion(MP::is_unique_v<std::remove_cvref_t<Ts>...>);
-                debugAssertion(table.isAlive(e));
+                debugAssertion(isLive(e));
 
                 const EntityLocation e_loc = table.location(e);
-
                 const ArchetypeId_t src = e_loc.archetype;
-                const ArchetypeId_t dst = archetypeWithBundle(src,BundleRegistry::id<Ts...>());
 
-                const RowLocation loc = src != dst ? moveEntity(e,dst) : e_loc.location;
+                EntityLocation dst_loc = moveWithBundle(e, BundleRegistry::id<Ts...>());
+
+                const ArchetypeId_t dst = dst_loc.archetype;
+                const RowLocation loc = dst_loc.location;
     
                 ([&]() {
                     using U = std::remove_cvref_t<Ts>;
@@ -267,20 +292,14 @@ namespace Swelter
             template<typename... Ts> requires (sizeof...(Ts) > 0 && (Component<std::remove_cvref_t<Ts>> && ...))
             void remove(const Entity e)
             {
+                #ifdef HS_DEBUG_MODE
+                debugAssertion(iterating == 0, "Structural change while iterating: use a CommandBuffer");
+                #endif
+
                 compileTimeAssertion(MP::is_unique_v<std::remove_cvref_t<Ts>...>);
-                debugAssertion(table.isAlive(e));
+                debugAssertion(isLive(e));
 
-                const ArchetypeId_t src = table.location(e).archetype;
-                const ArchetypeId_t dst = archetypeWithoutBundle(src,BundleRegistry::id<Ts...>());
-
-                if(dst == src)
-                {
-                    warning("Removing non present/s CMP/s");
-                }
-                else
-                {
-                    moveEntity(e, dst);
-                }
+                moveWithoutBundle(e, BundleRegistry::id<Ts...>());
             }
 
             /**
@@ -394,6 +413,102 @@ namespace Swelter
             World& operator=(World&&) = delete;
 
         private:
+            
+            #ifdef HS_DEBUG_MODE
+                std::atomic<std::uint16_t> iterating{0}; ///< Active query iterations. Structural changes assert this is 0.
+            #endif
+            
+            /**
+             * @brief Reserves an entity ID in the table without placing it in an archetype.
+             *
+             * Used by CommandBuffer::create() so the entity is valid() immediately while its
+             * placement is deferred until materializeEntity() runs during apply().
+             * @return Reserved entity handle (valid(), but not isLive()).
+             */
+            Entity reserveEntity()
+            {
+                return table.reserve();
+            }
+
+            /**
+             * @brief Places a reserved entity into the archetype of bundle @p b_id.
+             *
+             * Follows the bundle add edge from ROOT_ARCHETYPE, allocates a row and updates
+             * the entity table.
+             * @param e Alive, unplaced entity previously obtained from reserveEntity().
+             * @param b_id Bundle ID of the entity's initial components.
+             * @return Archetype and row location assigned to @p e.
+             * @pre @p e is alive and not yet placed (checked in debug).
+             * @warning Non-tag components in the new row are left unconstructed; the caller
+             *          must construct them.
+             */
+            EntityLocation materializeEntity(const Entity e, const BundleId_t b_id)
+            {
+                debugAssertion(table.isAlive(e) && !table.isPlaced(e));
+
+                ArchetypeId_t destination = archetypeWithBundle(ROOT_ARCHETYPE, b_id);
+                Archetype* arch =  archetypes[destination].get();
+                
+                RowLocation loc = arch->addRow(e);
+                table.place(e, destination, loc);
+
+                return {destination,loc};
+            }
+
+            /**
+             * @brief Moves a placed entity to the archetype reached by adding bundle @p b_id.
+             *
+             * If the entity already has every component in @p b_id, it stays in its current
+             * archetype and row (no move is performed and no warning is emitted, since
+             * overwriting existing components is valid).
+             * @param e Live and placed entity.
+             * @param b_id Bundle ID of the components to add.
+             * @return Resulting archetype and row location of @p e.
+             * @warning Any newly added non-tag components are left unconstructed; the caller
+             *          must construct them (and assign/overwrite those already present).
+             */
+            EntityLocation moveWithBundle(const Entity e, const BundleId_t b_id)
+            {
+                const EntityLocation e_loc = table.location(e);
+
+                const ArchetypeId_t src = e_loc.archetype;
+                const ArchetypeId_t dst = archetypeWithBundle(src, b_id);
+
+                const RowLocation loc = src != dst ? moveEntity(e,dst) : e_loc.location;
+
+                return {dst, loc};
+                
+            }
+
+            /**
+             * @brief Moves a placed entity to the archetype reached by removing bundle @p b_id.
+             *
+             * Removed components are destroyed during moveEntity(). If the entity has none
+             * of the components in @p b_id, it does not move and a warning is logged.
+             * @param e Live and placed entity.
+             * @param b_id Bundle ID of the components to remove.
+             * @return Resulting archetype and row location of @p e.
+             */
+            EntityLocation moveWithoutBundle(const Entity e, const BundleId_t b_id)
+            {
+                EntityLocation e_loc = table.location(e);
+                RowLocation loc = e_loc.location;
+
+                const ArchetypeId_t src = e_loc.archetype;
+                const ArchetypeId_t dst = archetypeWithoutBundle(src, b_id);
+
+                if(dst == src)
+                {
+                    warning("Removing non present/s CMP/s");
+                }
+                else
+                {
+                    loc = moveEntity(e, dst);
+                }
+
+                return {dst, loc};
+            }
+
 
             /**
              * @brief Moves an entity from its archetype to @p dst.

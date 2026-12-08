@@ -121,8 +121,13 @@ namespace Swelter
         }
 
         private:
-            // TODO: Use mutex
+			// TODO: Use mutex, constinit removed on MSVC.
+            #if _MSC_VER
+            inline static std::vector<Chunk*> frees;                  ///< Free chunks, used as a LIFO stack.
+            inline static std::vector<std::unique_ptr<Chunk>> owned;  ///< Every chunk created; owns their memory.
+            #else
             inline static constinit std::vector<Chunk*> frees;                  ///< Free chunks, used as a LIFO stack.
             inline static constinit std::vector<std::unique_ptr<Chunk>> owned;  ///< Every chunk created; owns their memory.
+            #endif
     };
 }

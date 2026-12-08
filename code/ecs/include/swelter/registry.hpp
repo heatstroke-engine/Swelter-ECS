@@ -34,6 +34,7 @@ namespace Swelter
         // Component type-erase functions
         void (*destroy)(void*) = nullptr;                   ///< Calls the destructor of the object at the given address.
         void (*move_construct)(void*, void*) = nullptr;     ///< Move-constructs into the first address from the object at the second one.
+        void (*move_assign)(void*,void*) = nullptr;         ///< Move-assigns the object at the second address into the first one. If T can't be assigned, destroys the first one and move-constructs it again.
     };
 
     /**
@@ -54,6 +55,17 @@ namespace Swelter
             }),
             .move_construct = ([](void* to, void* from) {
                 std::construct_at(static_cast<T*>(to), std::move(*static_cast<T*>(from)));
+            }),
+            .move_assign = ([](void* to, void* from){
+                if constexpr(std::is_move_assignable_v<T>)
+                {
+                    *static_cast<T*>(to) = std::move(*static_cast<T*>(from));
+                }
+                else
+                {
+                    std::destroy_at(static_cast<T*>(to));
+                    std::construct_at(static_cast<T*>(to), std::move(*static_cast<T*>(from)));
+                }
             })
         };
     }
@@ -171,8 +183,11 @@ namespace Swelter
 
                 return static_cast<CmpId_t>(cmpinfo.size() - 1UL);
             }
-
-            inline constinit static std::vector<ComponentInfo> cmpinfo; ///< Information of each component, indexed by ID. TODO: Use mutex.
+            #if _MSC_VER
+            inline static std::vector<ComponentInfo> cmpinfo; ///< Information of each component, indexed by ID. TODO: Use mutex. constinit removed due to MSVC compile error: "inline variables cannot be declared constinit"
+            #else
+            inline static constinit std::vector<ComponentInfo> cmpinfo{}; ///< Sorted component IDs of each bundle, indexed by ID. TODO: Use mutex. constinit removed due to MSVC compile error: "inline variables cannot be declared constinit"
+            #endif
     };
 
     using BundleId_t = std::uint32_t;  ///< Bundle ID type.
@@ -248,6 +263,10 @@ namespace Swelter
 
                 return id;
             }
-            static constinit inline std::vector<std::vector<CmpId_t>> bundles{}; ///< Sorted component IDs of each bundle, indexed by ID. TODO: Use mutex.
+            #if _MSC_VER 
+            static inline std::vector<std::vector<CmpId_t>> bundles{}; ///< Sorted component IDs of each bundle, indexed by ID. TODO: Use mutex. constinit removed due to MSVC compile error: "inline variables cannot be declared constinit"
+            #else
+			inline static constinit std::vector<std::vector<CmpId_t>> bundles{}; ///< Sorted component IDs of each bundle, indexed by ID. TODO: Use mutex.
+            #endif
     };
 }

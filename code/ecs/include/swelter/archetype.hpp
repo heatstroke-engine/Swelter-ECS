@@ -32,7 +32,7 @@ namespace Swelter
          * @return The smallest multiple of @p align that is not less than @p val.
          */
         template <typename T>
-        constexpr T align_up(T val, T align)
+        constexpr inline T align_up(T val, T align)
         {
             return (val + (align - 1)) & ~(align - 1);
         }
@@ -284,6 +284,24 @@ namespace Swelter
             std::construct_at(reinterpret_cast<Entity*>(current->data) + current_count, e);
 
             return { static_cast<std::uint32_t>(chunks.size() - 1), current_count};
+        }
+
+        /**
+         * @brief Column index, inside this archetype, of the component with ID @p id.
+         *
+         * #ids is sorted, so it is found with a binary search. The result is the position to pass
+         * to getColumn(std::size_t, std::size_t), which is not the same as the component ID:
+         * IDs are global to the registry, indices only count the columns of this archetype.
+         * @param id ID of a component of this archetype.
+         * @return Index of its column, in `[0, ids.size())`.
+         * @pre The archetype has the component (checked only in debug).
+         */
+        std::size_t cmpIdToColumnId(const CmpId_t id) const noexcept
+        {
+            const auto it = std::ranges::lower_bound(ids, id);
+            debugAssertion(it != ids.end() && *it == id, "The archetype doesn't have that component");
+
+            return (std::distance(ids.begin(), it));
         }
 
         /**
