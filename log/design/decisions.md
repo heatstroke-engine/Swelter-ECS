@@ -100,22 +100,36 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
     - el compilador de cada JSON.
 
     Google Benchmark escribe `NaN` e `Infinity`, que no son JSON válido: se cambian por `null` antes de leerlo.
-  - **Resultados con GCC (1M entidades), Swelter frente al dummy y a EnTT:**
-    - Iteración: `ITERATESINGLECMP` ×0,005 / ×0,05, `ITERATETWOCMPS` ×0,08 / ×0,64, `ITERATETWOCMPSHALF` ×0,05 / ×0,62, `GAMESCENARIO` ×0,04 / ×0,39. La iteración contigua por arquetipos (D-02) es la mayor ganancia.
+  - **Resultados con GCC (1M entidades, fijado a un P-core, 2026-12-11), Swelter frente al dummy y a EnTT:**
+    - Iteración: `ITERATESINGLECMP` ×0,006 / ×0,05, `ITERATETWOCMPS` ×0,09 / ×0,67, `ITERATETWOCMPSHALF` ×0,05 / ×0,67, `GAMESCENARIO` ×0,04 / ×0,41. La iteración contigua por arquetipos (D-02) es la mayor ganancia.
     - Registrar un sistema: 29 ns, frente a 4,9 ms en el dummy y 9,3 ms en EnTT. La query guarda arquetipos y no entidades, así que no depende de N (D-08).
     - Crear con bundles: `CREATE5CMPS` ×0,23 / ×0,30 y `CREATEWITH5CMPS` ×0,20 frente a EnTT: una sola mudanza (D-07).
-    - Destruir con sistemas registrados: `DESTROYENTITIESCACHED` ×0,15 frente a EnTT. Las queries no se tocan.
-    - **Donde pierde:** los cambios estructurales de un componente suelto (`ADDREMOVECMP` ×3,86 / ×3,44, `ERASECMP` ×1,96 / ×2,75) y `GETCMP` (×1,19 frente a EnTT). Mover una fila de arquetipo copia todas sus columnas; en un sparse set solo se toca el pool de ese componente. Es el coste conocido de D-02, que mitigan los bundles (D-07) y los command buffers (D-09).
+    - Destruir con sistemas registrados: `DESTROYENTITIESCACHED` ×0,14 frente a EnTT. Las queries no se tocan.
+    - **Donde pierde:** los cambios estructurales de un componente suelto (`ADDREMOVECMP` ×3,82 / ×3,40, `ERASECMP` ×1,92 / ×2,70). `GETCMP` queda empatado con EnTT con GCC (×1,01; sin afinidad salía ×1,19). Mover una fila de arquetipo copia todas sus columnas; en un sparse set solo se toca el pool de ese componente. Es el coste conocido de D-02, que mitigan los bundles (D-07) y los command buffers (D-09).
     - Variantes: `each` frente a `eachChunk` y `each` frente a `Schedule` quedan en ×0,98–1,03 con GCC. Ninguna de las dos capas cuesta nada.
   - **Cambios en el ECS durante la #20:** `restrict` en `each` (D-08) y columnas e `in_source` guardados en la arista del bundle (D-07).
   - **Sin hacer en esta issue (pasa a otra):**
-    - comparar tamaños de chunk de 16, 32 y 64 KB (D-05);
-    - el benchmark de *4K aliasing* (D-05), empezando por la sospecha de abajo: con 1M, MSVC y clang-cl son más lentos que GCC al iterar, también en EnTT, aunque Clang vectoriza como GCC y con 1K va casi a la par;
+    - comparar tamaños de chunk de 16, 32 y 64 KB (D-05) — **hecho el 2026-12-11**, ver D-05;
+    - el benchmark de *4K aliasing* (D-05), empezando por la sospecha de abajo: con 1M, MSVC y clang-cl son más lentos que GCC al iterar, también en EnTT, aunque Clang vectoriza como GCC y con 1K va casi a la par. **La sospecha resultó ser ruido** del CPU híbrido (ver más abajo): fijado a un P-core, Clang llega con 1M a lo mismo que GCC;
     - probar `--benchmark_enable_random_interleaving`;
     - el A/B de `in_source`;
     - y averiguar por qué `GAMESCENARIO_SCHEDULE` es un 31 % más lento que `each` solo con MSVC (con GCC y Clang van iguales).
-- **Compiladores (2026-12-09, #20):** las mediciones oficiales se hacen con **GCC**, el mismo compilador que las del dummy. MSVC (preset `bench-msvc`) y Clang (clang-cl, preset `bench-clang`) se miden aparte, y cada uno se compara siempre con EnTT compilado con el mismo compilador: mezclar compiladores en una tabla no es una comparación válida. Con el mismo código (2026-12-10) y frente a EnTT, Swelter gana en 14 de 21 tests con GCC, en 16 con MSVC y en 15 con Clang. Las ventajas grandes (con 1M: `GAMESCENARIO` ×0,39–0,46, `ITERATETWOCMPS` ×0,64–0,72, `CREATE5CMPS` ×0,29–0,31, `CREATEWITH5CMPS` ×0,20–0,22, `DESTROYENTITIESCACHED` ×0,13–0,15) y las desventajas (`ADDREMOVECMP` ×2,1–3,4, `GETCMP` ×1,2–1,4) se repiten con los tres compiladores, así que son del diseño y no de un compilador. Cada JSON guarda su compilador (`AddCustomContext`) y el informe lo muestra.
+- **Compiladores (2026-12-09, #20):** las mediciones oficiales se hacen con **GCC**, el mismo compilador que las del dummy. MSVC (preset `bench-msvc`) y Clang (clang-cl, preset `bench-clang`) se miden aparte, y cada uno se compara siempre con EnTT compilado con el mismo compilador: mezclar compiladores en una tabla no es una comparación válida. Con el mismo código, fijado a un P-core (2026-12-11) y frente a EnTT, Swelter gana con 1M en 14 de 21 tests con GCC, en 16 con MSVC y en 15 con Clang (lo mismo que sin afinidad). Las ventajas grandes (con 1M: `GAMESCENARIO` ×0,31–0,41, `ITERATETWOCMPS` ×0,41–0,67, `CREATE5CMPS` ×0,30–0,31, `CREATEWITH5CMPS` ×0,20–0,22, `DESTROYENTITIESCACHED` ×0,12–0,14) y las desventajas (`ADDREMOVECMP` ×2,1–3,4, `GETCMP` ×1,0–1,25) se repiten con los tres compiladores, así que son del diseño y no de un compilador. Cada JSON guarda su compilador (`AddCustomContext`) y el informe lo muestra.
 - **Variación entre ejecuciones en los tests estructurales (2026-12-09, #20):** dentro de una ejecución el coeficiente de variación es bajo (< 2 %), pero entre dos ejecuciones completas del mismo binario un test estructural puede cambiar hasta ×2. Por ejemplo, GCC `DESTROYENTITIES` con 1M dio 11,5 ms en la ejecución completa y 6,0 ms aislado, con el asm de `World::destroy` idéntico. La hipótesis es que depende del estado que dejan los tests anteriores en el mismo proceso: el `ChunkPool` global, que reutiliza los chunks en orden LIFO, y el heap. Los tests de iteración no se ven afectados. **Consecuencia:** para medir el efecto de un cambio concreto se usa un A/B intercalado (cada test en su propio proceso, alternando las dos versiones), no la diferencia entre dos ejecuciones completas. Queda pendiente probar `--benchmark_enable_random_interleaving` de Google Benchmark para las ejecuciones completas.
+- **CPU híbrido: los benchmarks se fijan a un P-core (2026-12-11):**
+  - **Problema:** la máquina de medida es un i7-14700KF, con 8 P-cores con Hyper-Threading (CPUs lógicas 0–15) y 12 E-cores (16–27). Windows decide en qué núcleo corre cada proceso, y el mismo benchmark tarda entre ×1,7 y ×2 más en un E-core. Por ejemplo, `ITERATETWOCMPS` con 1K tarda 110 ns en un P-core y 202 ns en un E-core con GCC; con MSVC, 258 frente a 505 ns. Esto daba resultados bimodales: en un A/B sin afinidad, `GAMESCENARIO` con 1M alternaba entre ~270 y ~430 µs con el mismo ejecutable. Es probablemente una de las causas de la variación entre ejecuciones del punto anterior.
+  - **Corrección de una sospecha:** con 1M, MSVC y clang-cl parecían más lentos que GCC al iterar, también en EnTT, y se atribuía a la plataforma de Microsoft (CRT, allocator). Fijado a un P-core, Clang llega a 285 µs en `ITERATETWOCMPS` con 1M, lo mismo que GCC: era ruido de los E-cores. Lo que sí se mantiene es la desventaja de MSVC por no vectorizar `PhysicsSystem` (258 ns frente a 110 con 1K, D-08).
+  - **Decisión:**
+    - **las mediciones de un cambio concreto se hacen con `scripts/ab_benchmarks.ps1`.** Es el A/B intercalado del punto anterior convertido en script: N ejecutables, el primero como referencia; cada test en su propio proceso; los ejecutables se alternan dentro de cada ronda; se toma la mediana de las repeticiones y luego la de las rondas. Lee los resultados del JSON de Google Benchmark y puede guardar un CSV con el valor de cada ronda;
+    - **todos los procesos se fijan a la CPU lógica 2** (`-Affinity 0x4`, un P-core). Se evita la 0, que recibe más interrupciones. Basta con fijar el proceso del script: en Windows, un proceso hijo hereda la afinidad del padre.
+  - **Resultado:** con 1K, las rondas pasan a ser casi idénticas (109, 108, 110 ns…). Con 1M sigue habiendo algo de variación entre rondas incluso en un P-core, porque la L3 y la memoria se comparten con el resto de la máquina: ahí las diferencias de menos de un 5 % se toman como tendencia, no como dato exacto.
+  - **Consecuencia sobre lo ya medido:** las ejecuciones completas de la #20 (los tres compiladores) se hicieron sin afinidad. Sus tiempos de iteración con 1K coinciden con los de un P-core y las razones frente a EnTT se repiten con los tres compiladores, así que las conclusiones se mantienen. Pero algunos valores con 1M y de los tests estructurales pueden venir de un E-core. `build_and_run_benchmarks.ps1` también fija la afinidad (`-Affinity`, `0x4` por defecto), pero solo para la ejecución: la compilación sigue usando todos los núcleos. La máscara se guarda en el contexto del JSON (`--benchmark_context=affinity=0x4`).
+  - **Repetición con afinidad (2026-12-11):** se repitieron las seis ejecuciones completas (3 compiladores × Swelter/EnTT) fijadas a la CPU 2; son las cifras definitivas. Frente a las de sin afinidad:
+    - GCC y MSVC cambian menos de un 10 % en casi todo; los tests ganados son los mismos.
+    - Con MSVC la dispersión entre repeticiones con 1M baja (cv de `ITERATETWOCMPS` del 8 % a < 1 %).
+    - La ejecución de Swelter con Clang sin afinidad tuvo mala suerte en la iteración con 1M: fijada, `ITERATETWOCMPS` baja ×0,61 (×0,65 → ×0,41 frente a EnTT) y `GAMESCENARIO` ×0,69 (×0,46 → ×0,31). Dentro de esa ejecución el cv era bajo: el ruido es entre ejecuciones, no entre repeticiones, que es justo lo que la afinidad corrige.
+    - `GETCMP` mejora con los tres compiladores (×1,19 → ×1,01 con GCC).
+    - El 27–31 % de más de `GAMESCENARIO_SCHEDULE` con MSVC se mantiene con afinidad, así que no era ruido.
 
 ---
 
@@ -174,7 +188,7 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - **Pool global de chunks libres:** un chunk vacío vuelve al pool y lo reutiliza cualquier arquetipo. Al tener todos el mismo tamaño, no hay fragmentación externa.
   - **Peor caso acotado:** desperdicio ≤ número de arquetipos × tamaño de chunk (200 arquetipos × 16 KB ≈ 3,2 MB).
   - **Componentes muy grandes:** capacidad mínima de filas por chunk; si no se alcanza, ese arquetipo usa chunks mayores.
-  - **Tamaño de chunk como parámetro** (`ChunkSize`) para comparar 16, 32 y 64 KB en los benchmarks. Pendiente: no se hizo en la #20 y pasa a una issue propia (D-01).
+  - **Tamaño de chunk como parámetro** para comparar 16, 32 y 64 KB en los benchmarks. Medido el 2026-12-11: ver *Tamaño de chunk medido*, más abajo.
 - **Consecuencias:**
   - La iteración es un bucle doble (chunks y filas). La query entrega **bloques** (punteros a columnas + número de filas), que es también lo que verá el job system.
   - Borrar una fila mueve la última fila del arquetipo, que puede estar en otro chunk, y obliga a actualizar la ubicación de la entidad movida.
@@ -191,7 +205,33 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
     - **Alineación:** cada columna empieza alineada a 64 B (línea de caché): sin líneas compartidas entre columnas (evita *false sharing* en la fase 3) y accesos alineados para SIMD. Coste: < 64 B por columna.
     - **Capacidad y desplazamientos** calculados una vez por arquetipo: `N = ChunkSize / suma de tamaños`, reduciendo N si no cabe con el relleno; `off[i] = align_up(off[i-1] + N * size[i-1], 64)`.
     - **Cabecera fuera del chunk:** número de filas, versiones, etc. en un array de descriptores del arquetipo. Los 16 KB son solo datos, y los descriptores juntos permiten saltarse chunks (*change detection*) sin cargar su memoria.
-  - **Riesgo conocido:** *4K aliasing*. Si una columna que se lee y otra que se escribe están separadas por un múltiplo de 4096 B, la CPU frena las lecturas. Medirlo con un benchmark y, si aparece, desplazar las columnas. Pendiente, en la misma issue que el tamaño de chunk (D-01).
+  - **Riesgo conocido:** *4K aliasing*. Si una columna que se lee y otra que se escribe están separadas por un múltiplo de 4096 B, la CPU frena las lecturas. Medirlo con un benchmark y, si aparece, desplazar las columnas. Pendiente.
+- **Tamaño de chunk medido (2026-12-11):**
+  - **Implementación:** el tamaño se fija al compilar con la macro `SWELTER_CHUNK_KB` (16 por defecto), que tiene que ser potencia de 2 (`static_assert` con `std::has_single_bit`). CMake genera tres ejecutables de benchmarks con el mismo código: `hsecs_benchmarks` (16 KB), `hsecs_benchmarks_32` y `hsecs_benchmarks_64`. Todo un programa tiene que usar el mismo valor: el `ChunkPool` es compartido, y mezclar tamaños entre unidades de traducción rompería la *One Definition Rule*. El tamaño de los bloques del `CommandArena` también depende de él (`BLOCK_SIZE = CHUNK_SIZE`); en estos benchmarks no influye, porque los buffers van vacíos y el arena no reserva hasta el primer comando.
+  - **Medición:** A/B intercalado con `ab_benchmarks.ps1`, fijado a un P-core (D-01), 5 rondas de 3 repeticiones, GCC. Tiempo con 32 y con 64 KB dividido entre el tiempo con 16 KB:
+
+    | Test | 16 KB | 32/16 | 64/16 |
+    |---|---|---|---|
+    | `ITERATETWOCMPS/1000` | 109 ns | 0,93 | 0,93 |
+    | `ITERATETWOCMPSHALF/1000` | 55 ns | 1,00 | 1,00 |
+    | `GAMESCENARIO/1000` | 120 ns | 1,00 | 1,00 |
+    | `ITERATETWOCMPS/1000000` | 307 µs | 0,89 | 0,93 |
+    | `ITERATETWOCMPSHALF/1000000` | 130 µs | 0,96 | 0,93 |
+    | `GAMESCENARIO/1000000` | 274 µs | 1,01 | 0,95 |
+    | `CREATEWITH5CMPS/1000000` | 10,3 ms | 1,00 | 1,01 |
+    | `DESTROYENTITIES/1000000` | 6,2 ms | 1,01 | 1,01 |
+    | `ADDREMOVECMP/1000000` | 37,0 ms | 0,99 | 0,99 |
+
+  - **Lectura:**
+    - **En los cambios estructurales, el tamaño no influye** (±1 %): pedir un chunk al pool es raro con cualquier tamaño.
+    - **Iterando con 1K, solo cambia algo cuando se cruza un chunk.** Con 16 KB caben 682 filas de `Entity + CPhysics + CTransform`, así que las 1000 entidades de `ITERATETWOCMPS` ocupan 2 chunks; con 32 o 64 KB, uno solo. `HALF` (500 entidades) y `GAMESCENARIO` (arquetipos pequeños) caben en un chunk también con 16 KB y salen iguales.
+    - **Iterando con 1M, los chunks grandes son un 4–7 % más rápidos.** El caso más limpio es `ITERATETWOCMPSHALF`, que mantiene el orden 16 > 32 > 64 dentro de cada ronda (129,6 / 123,1 / 119,9 µs). Hipótesis, sin demostrar: cada chunk nuevo obliga al prefetcher a arrancar un flujo nuevo por columna, y con 16 KB cada columna mide unos 5 KB, así que los flujos se reinician más a menudo. Con 1M hay variación entre rondas, así que es una tendencia y no un valor exacto.
+    - **Distancia entre columnas:** el tamaño cambia la capacidad y, con ella, la distancia entre la columna que se lee y la que se escribe. Para `CPhysics` → `CTransform`, módulo 4096 da 1344 B con 16 KB, 2752 B con 32 KB y 1408 B con 64 KB. Ninguna está cerca de 0, así que el *4K aliasing* no interviene en esta comparación.
+  - **Decisión: se mantienen los 16 KB.** Solo por velocidad ganaría 64 KB, pero por poco (5–7 %, y solo al iterar mundos grandes con un hilo). Pesa más:
+    - **la memoria:** el desperdicio máximo es de un chunk por arquetipo (200 arquetipos: 3,2 MB con 16 KB y 12,8 MB con 64 KB);
+    - **la fase 3:** el chunk es la unidad de trabajo de un job, y con 64 KB habría 4 veces menos jobs, más difíciles de repartir entre hilos en mundos medianos;
+    - **la L1:** un chunk de 16 KB cabe entero en la L1 de datos (48 KB en la máquina de medida).
+  - **Se volverá a medir con el job system (D-10):** cuando importe el reparto entre hilos, 32 KB puede ser un término medio. Cambiarlo es una línea, y la medición, una llamada a `ab_benchmarks.ps1`.
 
 ### D-06 — Tags: forman parte del arquetipo
 - **Estado / Fase / Fecha:** Aceptada · Fase 2 · 2026-10-21

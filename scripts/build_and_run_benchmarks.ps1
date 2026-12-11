@@ -8,7 +8,12 @@ param(
     # Number of times each benchmark is repeated (mean, median and stddev are reported)
     [int]$Repetitions = 10,
     # Regex to run only some benchmarks, e.g. "CREATE"
-    [string]$Filter = "."
+    [string]$Filter = ".",
+    # Logical CPUs the benchmark may run on (bit mask). 0 = no restriction.
+    # By default 0x4 = logical CPU 2: a P-core of the i7-14700KF (logical CPUs 0-15 are the 8 P-cores with
+    # Hyper-Threading, 16-27 the E-cores). CPU 0 is avoided because Windows sends it more interrupts.
+    # Only the benchmark is pinned: the build uses every core.
+    [long]$Affinity = 0x4
 )
 
 $ErrorActionPreference = "Stop"
@@ -85,6 +90,15 @@ $outFile = Join-Path $resultsDir "${prefix}_${Ecs}_benchmark.json"
 Write-Host "`n--- Ejecutando $exe ---"
 Write-Host "--- Resultados en $outFile ---`n"
 
+# The CPU is hybrid: the same benchmark takes x1.7-2 longer on an E-core than on a P-core, and Windows
+# decides where each process runs. A child process inherits the affinity of its parent, so pinning this
+# process (now, after the build) pins the benchmark. The mask is also written to the context of the json.
+$affinityText = if ($Affinity -ne 0) { "0x{0:X}" -f $Affinity } else { "none" }
+if ($Affinity -ne 0) {
+    [System.Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr]$Affinity
+    Write-Host "--- Afinidad: $affinityText ---`n"
+}
+
 # Google Benchmark writes its header (date, CPU...) to stderr; it is not an error
 $ErrorActionPreference = "Continue"
 
@@ -93,5 +107,6 @@ $ErrorActionPreference = "Continue"
     --benchmark_out_format=json `
     --benchmark_repetitions=$Repetitions `
     --benchmark_report_aggregates_only=true `
-    --benchmark_filter="$Filter"
+    --benchmark_filter="$Filter" `
+    --benchmark_context=affinity=$affinityText
 exit $LASTEXITCODE
