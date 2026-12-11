@@ -4,6 +4,64 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 
 ---
 
+## 2026-12-09 – 2026-12-11 (#20)
+
+**Fase:** Fase 2 - ECS de arquetipos (benchmarks)
+
+**Tiempo invertido:** ~? horas (a completar)
+
+### Qué he hecho hoy
+- Terminada la #20: la batería de benchmarks del dummy portada al ECS de arquetipos y comparada con el dummy y con EnTT.
+  - Script y presets (`bench`, `bench-msvc`, `bench-clang`), con tareas de VS Code y el compilador guardado en cada JSON.
+  - Los 19 tests portados: sistemas como structs con su `Query` y un `static step()` común a `each`, `eachChunk` y `Schedule`.
+  - Tests nuevos: `CREATEWITH3/5CMPS` y las variantes `_CHUNK` y `GAMESCENARIO_SCHEDULE`.
+  - Informe en LaTeX con tres columnas (dummy, Swelter y EnTT), un gráfico de barras por test y la sección de variantes.
+- Mediciones de 10 repeticiones con GCC, MSVC y Clang (clang-cl), cada una contra EnTT compilado igual. Swelter gana en 14, 16 y 15 de los 21 tests.
+- Cambios en el ECS a raíz de las mediciones:
+  - `SWELTER_RESTRICT` y `forEachRow` en `each`: MSVC no vectorizaba porque no podía demostrar que las columnas no se solapan (motivo 1200).
+  - Columnas e `in_source` guardados en la arista del bundle: `create` y `add` ya no buscan la columna de cada componente ni preguntan al registro por cada entidad.
+  - Los registros y el pool, como estáticos locales de función (MSVC no acepta `constinit std::vector` en debug).
+  - `warning` pasa a llamarse `debugWarning`.
+  - Quitada una variable muerta en `removeRow` (aviso de Clang).
+- Test nuevo `World.BundleEdgeColumns`. Los tests pasan con GCC (debug y release) y con MSVC (debug).
+- D-01 (implementación), D-05, D-07 y D-08 actualizadas.
+
+### Decisiones de diseño
+- GCC es el compilador oficial de las mediciones, el mismo que en el dummy. MSVC y Clang se miden aparte y cada uno solo se compara contra EnTT compilado igual.
+- `REGISTERSYSTEM` construye el mundo una sola vez: crear una query no cambia el mundo.
+- `restrict` en `each` (opción a) frente a `#pragma loop(ivdep)` o dejarlo así.
+- Columnas en la arista del bundle (opción b) frente a una tabla `ID → columna` por arquetipo: era el caso medido y quita también la llamada al registro.
+- Para medir un cambio concreto, comparación alternada (cada test en su propio proceso, alternando las versiones), no la resta de dos ejecuciones completas.
+- Los pasos 5 (tamaño de chunk) y 6 (4K aliasing) pasan a otra issue: son investigaciones, no hacen falta para cerrar la comparación.
+
+### Problemas / bloqueos
+- `REGISTERSYSTEM` no terminaba: pausar y reanudar el tiempo en cada iteración de ~30 ns hacía que una repetición tardara horas.
+- Procesos de benchmark colgados en segundo plano bloqueaban el `.exe` (el linker fallaba) y sobrescribían los JSON.
+- Google Benchmark escribe `NaN` e `Infinity` en el JSON, que no son JSON válido.
+- PowerShell: la coma tiene más precedencia que `+`, y en PS 5.1 `ConvertFrom-Json` devuelve un array como un solo objeto.
+- pgfplots dentro de `groupplot` necesita la ruta completa de las claves (`/pgf/bar shift`). La TeX Live de MSYS2 no traía el babel en español ni cm-super.
+- MSVC: el bucle de `PhysicsSystem` sigue sin vectorizar (motivo 1300) incluso con `restrict`.
+- Clang en Visual Studio: CMake cogía el `clang.exe` de estilo GNU como compilador de C y fallaba con los flags de MSVC; hay que fijar también `CMAKE_C_COMPILER`.
+- Mientras Visual Studio Installer modifica la instalación, `vswhere -latest` no la devuelve.
+- Dos "regresiones" en una ejecución completa (`DESTROYENTITIES` ×1,9 con GCC, `CREATE3CMPS` ×1,3 con MSVC) eran ruido: aislados daban lo mismo que antes, con el asm idéntico.
+
+### Aprendizajes
+- Leer el asm y el informe del vectorizador (`/Qvec-report:2`, `-fopt-info-vec`, `-Rpass=loop-vectorize`) explica las diferencias mucho mejor que las tablas de tiempos.
+- `__restrict` solo tiene efecto en parámetros de función; sirve en un parameter pack (`Ts* SWELTER_RESTRICT... cols`).
+- El vectorizador de MSVC no vectoriza accesos intercalados a los campos de un struct; GCC y Clang sí. Clang, con la misma librería estándar de Microsoft, lo confirma: el límite está en el optimizador.
+- Un `static` local es *thread-safe*: en GCC cuesta comprobar un byte, pero en MSVC lee una variable de TLS en cada llamada si no se inlinea.
+- Lo que solo depende del origen y del bundle se calcula una vez al crear la arista: así sale del camino caliente.
+- El operador coma de una fold expression garantiza el orden de izquierda a derecha; los argumentos de una función no.
+- El coeficiente de variación de una ejecución no mide la variación entre ejecuciones: los tests estructurales dependen del estado que dejan los tests anteriores.
+- Las ventajas y desventajas frente a EnTT se repiten con los tres compiladores: son del diseño de arquetipos y no de un compilador.
+
+### Próximos pasos
+- Commit y PR de la #20.
+- Nueva issue: tamaño de chunk (16/32/64 KB) y *4K aliasing*, empezando por la diferencia con 1M entre GCC y las herramientas de Microsoft.
+- Fase 3: job system (D-10).
+
+---
+
 ## 2026-12-09 (#19)
 
 **Fase:** Fase 2 - ECS de arquetipos (implementación)

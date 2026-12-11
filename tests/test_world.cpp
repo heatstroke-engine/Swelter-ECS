@@ -501,6 +501,91 @@ TEST(World, BundleGraph)
     CHECK(w.debugArchetypeWithoutBundle(pos_tag, b_pt) == root);
 }
 
+// Bundles: an add edge keeps the column of each component of the bundle, in the order of its types
+TEST(World, BundleEdgeColumns)
+{
+    using Swelter::BundleRegistry;
+    using Swelter::CmpId_t;
+    using Swelter::CmpRegistry;
+
+    const CmpId_t pos = CmpRegistry::id<Position>();
+    const CmpId_t hp = CmpRegistry::id<Health>();
+    const CmpId_t name = CmpRegistry::id<Name>();
+
+    // declaredIds keeps the order of the types; ids is sorted
+    const Swelter::BundleId_t b_hp_pos = BundleRegistry::id<Health, Position>();
+    CHECK((BundleRegistry::declaredIds(b_hp_pos) == std::vector<CmpId_t>{ hp, pos }));
+    const Swelter::BundleId_t b_pos_hp = BundleRegistry::id<Position, Health>();
+    CHECK((BundleRegistry::declaredIds(b_pos_hp) == std::vector<CmpId_t>{ pos, hp }));
+
+    Swelter::World w;
+    const Swelter::ArchetypeId_t root = 0;
+
+    // Each column is the one of that component in the destination, whatever the order of the types
+    auto checkColumns = [&w](Swelter::ArchetypeId_t src, Swelter::BundleId_t b) {
+        const Swelter::ArchetypeId_t dst = w.debugArchetypeWithBundle(src, b);
+        const auto& edges = w.debugArchetype(src).bundle_add_edges;
+        const auto it = std::ranges::find_if(edges, [b](const Swelter::BundleEdge& e){ return e.id == b; });
+        CHECK(it != edges.end());
+        if(it == edges.end()) { return; }
+        CHECK(it->target == dst);
+        const std::vector<CmpId_t>& declared = BundleRegistry::declaredIds(b);
+        CHECK(it->columns.size() == declared.size());
+        CHECK(it->in_source.size() == declared.size());
+        for(std::size_t k{}; k < declared.size() && k < it->columns.size() && k < it->in_source.size(); ++k)
+        {
+            CHECK(it->columns[k] == w.debugArchetype(dst).cmpIdToColumnId(declared[k]));
+            CHECK((it->in_source[k] != 0) == w.debugArchetype(src).bitset.test(declared[k]));
+        }
+    };
+    checkColumns(root, b_hp_pos);
+    checkColumns(root, b_pos_hp);
+
+    // From a non-root archetype the destination has more columns than the bundle
+    const Swelter::ArchetypeId_t only_name = w.debugArchetypeWith(root, name);
+    checkColumns(only_name, b_hp_pos);
+
+    // Overlap: from {Position} the bundle <Health, Position> has Position in the source and Health not
+    const Swelter::ArchetypeId_t only_pos = w.debugArchetypeWith(root, pos);
+    checkColumns(only_pos, b_hp_pos);
+
+    // The source already has the whole bundle: every component is in the source
+    const Swelter::ArchetypeId_t all = w.debugArchetypeWithBundle(only_name, b_hp_pos);
+    checkColumns(all, b_pos_hp);
+
+    // Remove edges don't keep columns nor in_source
+    w.debugArchetypeWithoutBundle(all, b_pos_hp);
+    for(const Swelter::BundleEdge& e : w.debugArchetype(all).bundle_remove_edges)
+    {
+        CHECK(e.columns.empty());
+        CHECK(e.in_source.empty());
+    }
+
+    // The values land in their columns whatever the order of the arguments
+    const Swelter::Entity a = w.create(Health{7.F}, Position{1.F, 2.F});
+    const Swelter::Entity b = w.create(Position{3.F, 4.F}, Health{8.F});
+    CHECK(w.get<Health>(a).h == 7.F);
+    CHECK(w.get<Position>(a).x == 1.F && w.get<Position>(a).y == 2.F);
+    CHECK(w.get<Health>(b).h == 8.F);
+    CHECK(w.get<Position>(b).x == 3.F && w.get<Position>(b).y == 4.F);
+
+    // add: with a move, and without one (overwriting)
+    const Swelter::Entity c = w.create(Name{"c"});
+    w.add(c, Health{9.F}, Position{5.F, 6.F});
+    CHECK(w.get<Health>(c).h == 9.F);
+    CHECK(w.get<Position>(c).x == 5.F);
+    CHECK(w.get<Name>(c).s == "c");
+    w.add(c, Position{7.F, 8.F}, Health{10.F});
+    CHECK(w.get<Health>(c).h == 10.F);
+    CHECK(w.get<Position>(c).y == 8.F);
+
+    // add with overlap: Name is overwritten (it was in the source) and Health is constructed
+    const Swelter::Entity d = w.create(Name{"old"});
+    w.add(d, Health{11.F}, Name{"new"});
+    CHECK(w.get<Health>(d).h == 11.F);
+    CHECK(w.get<Name>(d).s == "new");
+}
+
 // Bundles: references and cv-qualifiers don't create new bundles
 TEST(World, BundleRegistryCvref)
 {

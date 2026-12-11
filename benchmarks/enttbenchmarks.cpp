@@ -1,4 +1,4 @@
-#include <benchmark/benchmark.h>
+#include "bench_main.hpp"
 #include <entt/entt.hpp>
 #include "enttbenchmarks.hpp"
 
@@ -508,8 +508,8 @@ static void BM_ADDREMOVECMPCACHED(benchmark::State& state)
     }
     state.SetItemsProcessed(state.iterations() * state.range(0) * 2);
 }
-// Same sizes as HeatStroke (no 1M) so both can be compared
-BENCHMARK(BM_ADDREMOVECMPCACHED)->Arg(1000)->Arg(10000)->Arg(100000);
+// With 1M, like Swelter: only the dummy could not run it (O(n^2))
+BENCHMARK(BM_ADDREMOVECMPCACHED)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000);
 
 /*
     Register a system with N entities already created: create its group, which packs the matching entities.
@@ -573,8 +573,8 @@ static void BM_DESTROYENTITIESCACHED(benchmark::State& state)
     }
     state.SetItemsProcessed(state.iterations() * state.range(0));
 }
-// Same sizes as HeatStroke (no 1M) so both can be compared
-BENCHMARK(BM_DESTROYENTITIESCACHED)->Arg(1000)->Arg(10000)->Arg(100000);
+// With 1M, like Swelter: only the dummy could not run it (O(n^2))
+BENCHMARK(BM_DESTROYENTITIESCACHED)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000);
 
 /*
     Game scenario: one frame updating several systems (groups) over a world with heterogeneous entities.
@@ -643,6 +643,66 @@ static void BM_GAMESCENARIO(benchmark::State& state)
     state.SetItemsProcessed(state.iterations() * state.range(0));
 }
 BENCHMARK(BM_GAMESCENARIO)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000);
+
+/*
+    Extra tests, not in the dummy. Same names as in benchmarks.cpp.
+
+    Create N entities with 3 components (CPhysics, CRender, CTransform). Swelter creates them in one call,
+    straight into their archetype; EnTT has no equivalent call, so here it is create + one emplace per component.
+    The registry is rebuilt every iteration (paused); its construction is not measured.
+*/
+static void BM_CREATEWITH3CMPS(benchmark::State& state)
+{
+    const int64_t  n = state.range(0);
+    std::optional<entt::registry> reg;
+    for (auto _ : state)
+    {
+        // Set World
+        state.PauseTiming();
+        reg.emplace();
+        state.ResumeTiming();
+        // Perform benchmark
+        for(int64_t i{}; i < n; ++i)
+        {
+            entt::entity key = reg->create();
+            reg->emplace<CPhysics>(key);
+            reg->emplace<CRender>(key);
+            reg->emplace<CTransform>(key);
+            benchmark::DoNotOptimize(key);
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * state.range(0));
+}
+BENCHMARK(BM_CREATEWITH3CMPS)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000);
+
+/*
+    Same as BM_CREATEWITH3CMPS with 5 components (CPhysics, CRender, CTransform, CGeneric<0>, CGeneric<1>).
+*/
+static void BM_CREATEWITH5CMPS(benchmark::State& state)
+{
+    const int64_t  n = state.range(0);
+    std::optional<entt::registry> reg;
+    for (auto _ : state)
+    {
+        // Set World
+        state.PauseTiming();
+        reg.emplace();
+        state.ResumeTiming();
+        // Perform benchmark
+        for(int64_t i{}; i < n; ++i)
+        {
+            entt::entity key = reg->create();
+            reg->emplace<CPhysics>(key);
+            reg->emplace<CRender>(key);
+            reg->emplace<CTransform>(key);
+            reg->emplace<CGeneric<0>>(key);
+            reg->emplace<CGeneric<1>>(key);
+            benchmark::DoNotOptimize(key);
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * state.range(0));
+}
+BENCHMARK(BM_CREATEWITH5CMPS)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000);
 
 /*
     EnTT only: the iteration tests with views instead of groups. A view keeps no cache (nothing to update
@@ -740,4 +800,4 @@ static void BM_GAMESCENARIO_VIEW(benchmark::State& state)
 }
 BENCHMARK(BM_GAMESCENARIO_VIEW)->Arg(1000)->Arg(10000)->Arg(100000)->Arg(1000000);
 
-BENCHMARK_MAIN();
+BENCHMARK_MAIN_WITH_COMPILER()

@@ -80,10 +80,10 @@ namespace Swelter
 
             for(std::size_t i {0}; i < compute_result.offsets.size(); ++i)
             {
-                compute_result.offsets[i] =  detail::align_up(cursor, COLUMN_ALIGN );
+                compute_result.offsets[i] =  static_cast<std::uint32_t>(detail::align_up(cursor, COLUMN_ALIGN ));
                 cursor = compute_result.offsets[i] + (cmps_info0[i].size * N);
             }
-            compute_result.capacity = N;
+            compute_result.capacity = static_cast<std::uint32_t>(N);
             --N;
         }while(cursor > CHUNK_SIZE);
 
@@ -156,11 +156,18 @@ namespace Swelter
      * @brief Edge of the archetype graph for a bundle of components.
      *
      * Kept apart from Edge because component IDs and bundle IDs are different spaces.
+     *
+     * An add edge also keeps, for each component of the bundle, its column in #target and
+     * whether the source already had it. Both depend only on the source and the bundle, so
+     * World::create() and World::add() don't look them up on every call (CmpRegistry::id(),
+     * a binary search and a bitset test per component).
      */
     struct BundleEdge
     {
-        BundleId_t id;          ///< Bundle added or removed.
-        ArchetypeId_t target;   ///< Destination archetype.
+        BundleId_t id;                          ///< Bundle added or removed.
+        ArchetypeId_t target;                   ///< Destination archetype.
+        std::vector<std::uint32_t> columns;     ///< Add edges only: column in #target of each component of the bundle, in the order of its types (BundleRegistry::declaredIds()). Empty in remove edges.
+        std::vector<std::uint8_t> in_source;    ///< Add edges only: 1 if the source archetype already has that component (World::add() overwrites it), 0 if not (it is constructed). Same order as #columns. Not `std::vector<bool>`, which packs bits and has no data(). Empty in remove edges.
     };
 
     /**
@@ -408,8 +415,6 @@ namespace Swelter
         std::optional<Entity> removeRow(const std::size_t chunk_i, const std::size_t row)
         {
             debugAssertion(chunk_i < chunks.size() && row < chunks[chunk_i].count);
-
-            std::optional<Entity> moved_e;
 
             // Delete non trivial cmps
             for(std::size_t i{}; i < cmps_info.size(); ++i)

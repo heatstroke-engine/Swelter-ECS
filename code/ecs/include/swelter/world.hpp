@@ -69,6 +69,9 @@ namespace Swelter
              * the archetype. The order of the arguments doesn't matter: every order leads to
              * the same archetype. rvalues are moved and lvalues are copied. With no arguments
              * the entity lives in the root archetype.
+             *
+             * The edge already knows the column of each argument (BundleEdge::columns), so
+             * the components are written without looking up their columns.
              * @tparam Ts Component types. cv-qualifiers and references are ignored.
              * @param values Initial value of each component.
              * @return The new entity.
@@ -85,14 +88,23 @@ namespace Swelter
 
                 Entity new_e = table.reserve();
 
-                EntityLocation e_loc = materializeEntity(new_e, BundleRegistry::id<Ts...>());
-                [[maybe_unused]] RowLocation loc = e_loc.location;
-                [[maybe_unused]] Archetype* arch = archetypes[e_loc.archetype].get();
+                const BundleEdge& edge = bundleAddEdge(ROOT_ARCHETYPE, BundleRegistry::id<Ts...>());
+                debugAssertion(edge.columns.size() == sizeof...(Ts));
 
+                const ArchetypeId_t dst = edge.target;
+                [[maybe_unused]] const std::uint32_t* columns = edge.columns.data();
+                [[maybe_unused]] Archetype* arch = archetypes[dst].get();
+                [[maybe_unused]] const RowLocation loc = placeEntity(new_e, dst);
+
+                // k is the position of each argument in Ts, the same as in BundleEdge::columns
+                [[maybe_unused]] std::size_t k{};
                 ([&]() {
-                    if constexpr (!std::is_empty_v<std::remove_cvref_t<Ts>>) {
-                        std::construct_at(arch->getColumn<std::remove_cvref_t<Ts>>(loc.chunk_idx) + loc.row, std::forward<Ts>(values));
+                    using U = std::remove_cvref_t<Ts>;
+
+                    if constexpr (!std::is_empty_v<U>) {
+                        std::construct_at(static_cast<U*>(arch->getColumn(loc.chunk_idx, columns[k])) + loc.row, std::forward<Ts>(values));
                     }
+                    ++k;
                 }(), ...);
 
                 return new_e;
@@ -243,20 +255,27 @@ namespace Swelter
                 const EntityLocation e_loc = table.location(e);
                 const ArchetypeId_t src = e_loc.archetype;
 
-                EntityLocation dst_loc = moveWithBundle(e, BundleRegistry::id<Ts...>());
+                // The edge knows, for each argument, its column in the destination and whether
+                // the source already had it (BundleEdge::columns and BundleEdge::in_source)
+                const BundleEdge& edge = bundleAddEdge(src, BundleRegistry::id<Ts...>());
+                debugAssertion(edge.columns.size() == sizeof...(Ts) && edge.in_source.size() == sizeof...(Ts));
 
-                const ArchetypeId_t dst = dst_loc.archetype;
-                const RowLocation loc = dst_loc.location;
-    
+                const ArchetypeId_t dst = edge.target;
+                const std::uint32_t* columns = edge.columns.data();
+                const std::uint8_t* in_source = edge.in_source.data();
+                const RowLocation loc = src != dst ? moveEntity(e, dst) : e_loc.location;
+                Archetype* dst_arch = archetypes[dst].get();
+
+                // k is the position of each argument in Ts, the same as in the vectors of the edge
+                std::size_t k{};
                 ([&]() {
                     using U = std::remove_cvref_t<Ts>;
 
                     if constexpr (!std::is_empty_v<U>)
                     {
-                        U* p = archetypes[dst]->getColumn<U>(loc.chunk_idx) + loc.row;
-                        const CmpId_t cmp_id = CmpRegistry::id<U>();
-                        
-                        if(archetypes[src]->bitset.test(cmp_id))
+                        U* p = static_cast<U*>(dst_arch->getColumn(loc.chunk_idx, columns[k])) + loc.row;
+
+                        if(in_source[k] != 0)
                         {
                             if constexpr (std::is_assignable_v<U&, Ts&&>)
                             {
@@ -274,8 +293,9 @@ namespace Swelter
                             std::construct_at(p,std::forward<Ts>(values));
                         }
                     }
+                    ++k;
                 }(), ...);
-                
+
             }
 
             /**
@@ -446,13 +466,28 @@ namespace Swelter
             {
                 debugAssertion(table.isAlive(e) && !table.isPlaced(e));
 
-                ArchetypeId_t destination = archetypeWithBundle(ROOT_ARCHETYPE, b_id);
-                Archetype* arch =  archetypes[destination].get();
-                
-                RowLocation loc = arch->addRow(e);
-                table.place(e, destination, loc);
+                const ArchetypeId_t destination = archetypeWithBundle(ROOT_ARCHETYPE, b_id);
 
-                return {destination,loc};
+                return {destination, placeEntity(e, destination)};
+            }
+
+            /**
+             * @brief Adds a row for a reserved entity in archetype @p dst and updates the entity table.
+             * @param e Alive, unplaced entity.
+             * @param dst Archetype where it is placed.
+             * @return Location of its new row.
+             * @pre @p e is alive and not yet placed (checked in debug).
+             * @warning Non-tag components in the new row are left unconstructed; the caller
+             *          must construct them.
+             */
+            RowLocation placeEntity(const Entity e, const ArchetypeId_t dst)
+            {
+                debugAssertion(table.isAlive(e) && !table.isPlaced(e));
+
+                const RowLocation loc = archetypes[dst]->addRow(e);
+                table.place(e, dst, loc);
+
+                return loc;
             }
 
             /**
@@ -499,7 +534,7 @@ namespace Swelter
 
                 if(dst == src)
                 {
-                    warning("Removing non present/s CMP/s");
+                    debugWarning("Removing non present/s CMP/s");
                 }
                 else
                 {
@@ -611,7 +646,7 @@ namespace Swelter
                 if(it == cold_map.end())
                 {
                     archetypes.emplace_back(std::make_unique<Archetype>(sorted_ids,ids_bitset));
-                    ret = archetypes.size() - 1;
+                    ret = static_cast<ArchetypeId_t>(archetypes.size() - 1);
                     cold_map.emplace(ids_bitset, ret);
                 }
                 else
@@ -719,30 +754,59 @@ namespace Swelter
              */
             ArchetypeId_t archetypeWithBundle(const ArchetypeId_t src, const BundleId_t id)
             {
-                debugAssertion(src < archetypes.size());
+                return bundleAddEdge(src, id).target;
+            }
 
-                ArchetypeId_t dst = INVALID_ARCHETYPE;
+            /**
+             * @brief Add edge of bundle @p id from @p src, created the first time.
+             *
+             * When the edge is created, it also stores, for each component of the bundle, its
+             * column in the destination (BundleEdge::columns) and whether @p src already has it
+             * (BundleEdge::in_source), so this is the only place that looks them up.
+             * @param src Source archetype.
+             * @param id Bundle ID.
+             * @return The edge. Its target is @p src if it already has the whole bundle.
+             * @warning The reference stops being valid when a new bundle add edge is stored in
+             *          @p src. The data() of BundleEdge::columns and BundleEdge::in_source keeps
+             *          its address, because a vector does not move its elements' memory when
+             *          it is moved.
+             */
+            const BundleEdge& bundleAddEdge(const ArchetypeId_t src, const BundleId_t id)
+            {
+                debugAssertion(src < archetypes.size());
 
                 Archetype* src_arch = archetypes[src].get();
                 std::vector<BundleEdge>& add = src_arch->bundle_add_edges;
 
                 const auto it = std::ranges::find_if(add, [id](const BundleEdge& e){ return e.id == id; });
 
-                dst = (it == add.end()) ? INVALID_ARCHETYPE : it->target;
-
-                if(dst == INVALID_ARCHETYPE)
+                if(it != add.end())
                 {
-                    std::vector<CmpId_t> new_ids;
-                    const std::vector<CmpId_t>& cmps_ids = BundleRegistry::ids(id);
-                    new_ids.reserve(src_arch->ids.size() + cmps_ids.size());
-
-                    std::ranges::set_union(src_arch->ids, cmps_ids, std::back_inserter(new_ids));
-                    dst = findOrCreateArchetype(new_ids);       // If archetypes stops holding unique_ptr, a reallocation could invalidate src_arch.
-
-                    src_arch->bundle_add_edges.push_back(BundleEdge{id, dst});
+                    return *it;
                 }
 
-                return dst;
+                std::vector<CmpId_t> new_ids;
+                const std::vector<CmpId_t>& cmps_ids = BundleRegistry::ids(id);
+                new_ids.reserve(src_arch->ids.size() + cmps_ids.size());
+
+                std::ranges::set_union(src_arch->ids, cmps_ids, std::back_inserter(new_ids));
+                const ArchetypeId_t dst = findOrCreateArchetype(new_ids);       // If archetypes stops holding unique_ptr, a reallocation could invalidate src_arch.
+                const Archetype* dst_arch = archetypes[dst].get();
+
+                // For each component of the bundle, in the order of its types: its column in the
+                // destination and whether the source already had it
+                const std::vector<CmpId_t>& declared = BundleRegistry::declaredIds(id);
+                std::vector<std::uint32_t> columns;
+                std::vector<std::uint8_t> in_source;
+                columns.reserve(declared.size());
+                in_source.reserve(declared.size());
+                for(const CmpId_t cmp_id : declared)
+                {
+                    columns.push_back(static_cast<std::uint32_t>(dst_arch->cmpIdToColumnId(cmp_id)));
+                    in_source.push_back(src_arch->bitset.test(cmp_id) ? 1 : 0);
+                }
+
+                return add.emplace_back(BundleEdge{id, dst, std::move(columns), std::move(in_source)});
             }
 
             /**
@@ -779,7 +843,7 @@ namespace Swelter
                     std::ranges::set_difference(src_arch->ids,cmps_ids,std::back_inserter(new_ids));
                     dst = findOrCreateArchetype(new_ids);       // If archetypes stops holding unique_ptr, a reallocation could invalidate src_arch.
 
-                    src_arch->bundle_remove_edges.push_back(BundleEdge{id, dst});
+                    src_arch->bundle_remove_edges.push_back(BundleEdge{id, dst, {}, {}});
                 }
 
                 return dst;

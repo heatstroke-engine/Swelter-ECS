@@ -276,7 +276,7 @@ namespace Swelter
             {
                 if (!commands.empty())
                 {
-                    warning("CommandBuffer overwritten with pending commands");
+                    debugWarning("CommandBuffer overwritten with pending commands");
                     discard();
                 }
 
@@ -302,7 +302,7 @@ namespace Swelter
         {
             if (!commands.empty())
             {
-                warning("CommandBuffer destroyed with pending commands");
+                debugWarning("CommandBuffer destroyed with pending commands");
             }
             discard();
         }
@@ -512,7 +512,7 @@ namespace Swelter
                 else
                 {
                     // Arena build components need to be destroyed anyway.
-                    warning("CommandBuffer: create() called for an invalid entity");
+                    debugWarning("CommandBuffer: create() called for an invalid entity");
                     destroyValues(cmd);
                 }
                 break;
@@ -526,7 +526,7 @@ namespace Swelter
                 }
                 else 
                 {
-                    warning("CommandBuffer: destroy() called for an invalid entity");
+                    debugWarning("CommandBuffer: destroy() called for an invalid entity");
                 }
                 break;
             }
@@ -570,7 +570,7 @@ namespace Swelter
                 else
                 { 
                     // Arena build components need to be destroyed anyway.
-                    warning("CommandBuffer: add() called for an invalid entity"); 
+                    debugWarning("CommandBuffer: add() called for an invalid entity"); 
                     destroyValues(cmd);
 
                 }
@@ -585,7 +585,7 @@ namespace Swelter
                 }
                 else
                 {
-                    warning("CommandBuffer: remove() called for an invalid entity");
+                    debugWarning("CommandBuffer: remove() called for an invalid entity");
                 }
                 break;
             }

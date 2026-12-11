@@ -2,6 +2,9 @@ param(
     # Which ECS to benchmark: hsecs (ours) or entt
     [ValidateSet("hsecs", "entt")]
     [string]$Ecs = "hsecs",
+    # Compiler: gcc (preset bench, the reference one), msvc (preset bench-msvc) or clang (clang-cl, preset bench-clang)
+    [ValidateSet("gcc", "msvc", "clang")]
+    [string]$Compiler = "gcc",
     # Number of times each benchmark is repeated (mean, median and stddev are reported)
     [int]$Repetitions = 10,
     # Regex to run only some benchmarks, e.g. "CREATE"
@@ -11,11 +14,51 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
-# Benchmarks are always measured in release: debug has asserts, log and no optimizations.
-# The build folder is not deleted, so Google Benchmark is not downloaded again every time.
-$preset = "release"
+# The bench presets inherit from release, so benchmarks are always measured in release:
+# debug has asserts, log and no optimizations. Each one has its own folder (build/bench, build/bench-msvc,
+# build/bench-clang) and turns on the benchmark targets, so the normal release build does not download
+# Google Benchmark or EnTT. The build folder is not deleted, so the dependencies are not downloaded again every time.
+$preset = switch ($Compiler) {
+    "msvc"  { "bench-msvc" }
+    "clang" { "bench-clang" }
+    default { "bench" }
+}
 $buildDir = Join-Path $root "build\$preset"
 $target = "${Ecs}_benchmarks"
+
+# MSVC and clang-cl need the environment of a Developer PowerShell (the compiler, the includes and libs
+# of the Microsoft standard library and the Windows SDK). vcvars64.bat puts both cl and clang-cl in the PATH.
+# If the compiler is not in the PATH, the environment is loaded here from vcvars64.bat, found with vswhere.
+$compilerExe = switch ($Compiler) {
+    "msvc"  { "cl" }
+    "clang" { "clang-cl" }
+    default { $null }
+}
+if ($compilerExe -and -not (Get-Command $compilerExe -ErrorAction SilentlyContinue)) {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path $vswhere)) {
+        Write-Error "No se encontro vswhere.exe: abre una Developer PowerShell de Visual Studio"
+        exit 1
+    }
+    $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    # While the Visual Studio Installer is modifying the installation, -latest returns nothing: -all still finds it
+    if (-not $vsPath) {
+        $vsPath = & $vswhere -all -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+    }
+    $vcvars = Join-Path "$vsPath" "VC\Auxiliary\Build\vcvars64.bat"
+    if (-not $vsPath -or -not (Test-Path $vcvars)) {
+        Write-Error "No se encontro vcvars64.bat de Visual Studio"
+        exit 1
+    }
+    # Runs vcvars64 in cmd and copies its environment variables into this session
+    cmd /c "`"$vcvars`" >nul 2>&1 && set" | ForEach-Object {
+        if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] }
+    }
+    if (-not (Get-Command $compilerExe -ErrorAction SilentlyContinue)) {
+        Write-Error "$compilerExe no esta instalado en Visual Studio (clang-cl: componente 'Compilador de C++ Clang para Windows')"
+        exit 1
+    }
+}
 
 cmake --preset $preset
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -30,12 +73,14 @@ if (-not (Test-Path $exe)) {
     exit 1
 }
 
-# One json per execution, named like the logs: <dd-mm-YYYY-HHh-MMm-SSs>_<ecs>_benchmark.json
+# One json per execution, named like the logs: <dd-mm-YYYY-HHh-MMm-SSs>_[msvc_|clang_]<ecs>_benchmark.json
+# The compiler goes before the ECS, so the names still end in _<ecs>_benchmark.json (the comparison script relies on it)
 $resultsDir = Join-Path $root "benchmarks\results"
 New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
 
 $date = Get-Date -Format "dd-MM-yyyy-HH'h'-mm'm'-ss's'"
-$outFile = Join-Path $resultsDir "${date}_${Ecs}_benchmark.json"
+$prefix = if ($Compiler -eq "gcc") { $date } else { "${date}_$Compiler" }
+$outFile = Join-Path $resultsDir "${prefix}_${Ecs}_benchmark.json"
 
 Write-Host "`n--- Ejecutando $exe ---"
 Write-Host "--- Resultados en $outFile ---`n"

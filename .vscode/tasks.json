@@ -133,6 +133,82 @@
                 "panel": "shared",
                 "clear": true
             }
+        },
+        {
+            "label": "Build + Run Benchmarks HeatStroke ECS (release, MSVC)",
+            "type": "shell",
+            "command": "powershell",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-File", "${workspaceFolder}/scripts/build_and_run_benchmarks.ps1",
+                "-Ecs", "hsecs",
+                "-Compiler", "msvc"
+            ],
+            "group": "build",
+            "problemMatcher": ["$msCompile"],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            }
+        },
+        {
+            "label": "Build + Run Benchmarks EnTT (release, MSVC)",
+            "type": "shell",
+            "command": "powershell",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-File", "${workspaceFolder}/scripts/build_and_run_benchmarks.ps1",
+                "-Ecs", "entt",
+                "-Compiler", "msvc"
+            ],
+            "group": "build",
+            "problemMatcher": ["$msCompile"],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            }
+        },
+        {
+            "label": "Build + Run Benchmarks HeatStroke ECS (release, Clang)",
+            "type": "shell",
+            "command": "powershell",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-File", "${workspaceFolder}/scripts/build_and_run_benchmarks.ps1",
+                "-Ecs", "hsecs",
+                "-Compiler", "clang"
+            ],
+            "group": "build",
+            "problemMatcher": ["$msCompile"],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            }
+        },
+        {
+            "label": "Build + Run Benchmarks EnTT (release, Clang)",
+            "type": "shell",
+            "command": "powershell",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-File", "${workspaceFolder}/scripts/build_and_run_benchmarks.ps1",
+                "-Ecs", "entt",
+                "-Compiler", "clang"
+            ],
+            "group": "build",
+            "problemMatcher": ["$msCompile"],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            }
         }
     ],
     "inputs": [
