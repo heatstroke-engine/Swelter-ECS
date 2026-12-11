@@ -1,8 +1,11 @@
 #pragma once
-#include <ecs.hpp>
+#include <swelter.hpp>
+
+#include <cstddef>
+#include <span>
 
 /*
-    Dummy CMPs
+    Dummy CMPs. They must be the same as in enttbenchmarks.hpp, so both ECS move the same data.
 */
 struct CTransform
 {
@@ -28,68 +31,120 @@ struct CGeneric
     std::size_t x = X;
 };
 /*
-    Dummy TAgs
+    Dummy TAgs. In Swelter a tag is an empty component: it is part of the archetype but has no column.
 */
 struct TPlayer{};
 struct TEnemy{};
 struct TBullet{};
 
+using World = Swelter::World;
+using Entity = Swelter::Entity;
 
+/*
+    Systems.
+    A system keeps the query with its terms, so building the system = registering it (the EnTT
+    equivalent is creating its group). The query caches archetypes, not entities: structural changes
+    never touch it, and it picks up the new archetypes the next time it iterates.
+    Read-only terms are const, like in the EnTT groups.
 
-using CMPs = MP::Typelist<CTransform, CPhysics, CRender,CGeneric<0>,CGeneric<1>,CHealth>;
-using TAGs = MP::Typelist<TPlayer, TEnemy, TBullet >;
+    The query points to its world: a system must be destroyed before its world.
 
-using GameEngine = HeatStroke::EntityManager<CMPs, TAGs>;
-using Entity = GameEngine::Entity;
-
+    step() is the work of one entity. update() (each), updateChunk() (eachChunk) and the Schedule
+    version (BM_GAMESCENARIO_SCHEDULE) all call it, so every variant does exactly the same work.
+*/
 struct PhysicsSystem
 {
-    using SCMPs = MP::Typelist<CPhysics, CTransform>;
-    using STAGs = MP::Typelist<>;
-
-    inline static std::size_t cache_index = 0;
-
-    void update(GameEngine& GE) const noexcept
+    explicit PhysicsSystem(World& w) :
+        query(w.query<const CPhysics, CTransform>())
     {
-        auto&& f = ([](const HeatStroke::Key , const CPhysics& phy, CTransform& tra){
-            tra.x += phy.vx;
-            tra.y += phy.vy;
-        });
-
-        GE.foreach<PhysicsSystem>(f);
     }
+
+    static void step(const CPhysics& phy, CTransform& tra) noexcept
+    {
+        tra.x += phy.vx;
+        tra.y += phy.vy;
+    }
+
+    void update() noexcept
+    {
+        query.each([](const CPhysics& phy, CTransform& tra){
+            step(phy, tra);
+        });
+    }
+
+    void updateChunk() noexcept
+    {
+        query.eachChunk([](std::span<const Entity>, std::span<const CPhysics> phy, std::span<CTransform> tra){
+            for(std::size_t i{}; i < phy.size(); ++i)
+            {
+                step(phy[i], tra[i]);
+            }
+        });
+    }
+
+    Swelter::Query<const CPhysics, CTransform> query;
 };
 
 struct RenderSystem
 {
-    using SCMPs = MP::Typelist<CRender>;
-    using STAGs = MP::Typelist<>;
-
-    inline static std::size_t cache_index = 0;
-
-    void update(GameEngine& GE) const noexcept
+    explicit RenderSystem(World& w) :
+        query(w.query<CRender>())
     {
-        auto&& f = ([](const HeatStroke::Key , CRender& ren){
-            ren.sprite = 'x';
-        });
-
-        GE.foreach<RenderSystem>(f);
     }
+
+    static void step(CRender& ren) noexcept
+    {
+        ren.sprite = 'x';
+    }
+
+    void update() noexcept
+    {
+        query.each([](CRender& ren){
+            step(ren);
+        });
+    }
+
+    void updateChunk() noexcept
+    {
+        query.eachChunk([](std::span<const Entity>, std::span<CRender> ren){
+            for(std::size_t i{}; i < ren.size(); ++i)
+            {
+                step(ren[i]);
+            }
+        });
+    }
+
+    Swelter::Query<CRender> query;
 };
 
 struct HealthSystem
 {
-    using SCMPs = MP::Typelist<CHealth, CTransform>;
-    using STAGs = MP::Typelist<>;
-
-    inline static std::size_t cache_index = 0;
-
-    void update(GameEngine& GE) const noexcept
+    explicit HealthSystem(World& w) :
+        query(w.query<CHealth, const CTransform>())
     {
-        auto&& f = ([](const HeatStroke::Key , CHealth& hea, const CTransform&){
-            --hea.hp;
-        });
-
-        GE.foreach<HealthSystem>(f);
     }
+
+    static void step(CHealth& hea, const CTransform&) noexcept
+    {
+        --hea.hp;
+    }
+
+    void update() noexcept
+    {
+        query.each([](CHealth& hea, const CTransform& tra){
+            step(hea, tra);
+        });
+    }
+
+    void updateChunk() noexcept
+    {
+        query.eachChunk([](std::span<const Entity>, std::span<CHealth> hea, std::span<const CTransform> tra){
+            for(std::size_t i{}; i < hea.size(); ++i)
+            {
+                step(hea[i], tra[i]);
+            }
+        });
+    }
+
+    Swelter::Query<CHealth, const CTransform> query;
 };

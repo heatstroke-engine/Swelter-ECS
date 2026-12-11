@@ -18,7 +18,7 @@ namespace Bsp
 
 }
 
-#define warning(...) Bsp::warning_imp(__VA_ARGS__)    // Warning will perform a log warning whetever is reached by the code
+#define debugWarning(...) Bsp::warning_imp(__VA_ARGS__)    // Warning will perform a log warning whetever is reached by the code
 
 #define runTimeAssertion(b, ...) Bsp::runTimeAssertion_imp(static_cast<bool>(b), #b, ##__VA_ARGS__) // runTimeAssertion will perform a debug assertion and stop the execiuton if fails.
 
@@ -26,7 +26,7 @@ namespace Bsp
 
 #else
 
-#define warning(...) static_cast<void>(0)
+#define debugWarning(...) static_cast<void>(0)
 
 #define runTimeAssertion(b, ...) static_cast<bool>(b) // When the boolen expresion stills needs to be evaluated.
 

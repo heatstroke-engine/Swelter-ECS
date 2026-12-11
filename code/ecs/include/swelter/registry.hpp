@@ -133,9 +133,9 @@ namespace Swelter
          */
         static ComponentInfo info(CmpId_t id)
         {
-            debugAssertion(id < cmpinfo.size(), "Out of bounds id");
+            debugAssertion(id < cmpinfo().size(), "Out of bounds id");
 
-            return cmpinfo[id];
+            return cmpinfo()[id];
         }
 
         /**
@@ -154,7 +154,7 @@ namespace Swelter
          */
         static std::size_t count() noexcept
         {
-            return cmpinfo.size();
+            return cmpinfo().size();
         }
 
         private:
@@ -177,17 +177,25 @@ namespace Swelter
              */
             static CmpId_t enlistType(ComponentInfo cmpinfo0)
             {
-                debugAssertion(cmpinfo.size() < MAX_COMPONENTS, "Max component capacity exceeded.");
+                debugAssertion(cmpinfo().size() < MAX_COMPONENTS, "Max component capacity exceeded.");
 
-                cmpinfo.emplace_back(cmpinfo0);
+                cmpinfo().emplace_back(cmpinfo0);
 
-                return static_cast<CmpId_t>(cmpinfo.size() - 1UL);
+                return static_cast<CmpId_t>(cmpinfo().size() - 1UL);
             }
-            #if _MSC_VER
-            inline static std::vector<ComponentInfo> cmpinfo; ///< Information of each component, indexed by ID. TODO: Use mutex. constinit removed due to MSVC compile error: "inline variables cannot be declared constinit"
-            #else
-            inline static constinit std::vector<ComponentInfo> cmpinfo{}; ///< Information of each component, indexed by ID. TODO: Use mutex.
-            #endif
+
+            /**
+             * @brief Information of each component, indexed by ID.
+             *
+             * Function-local static: it is built on first use, so there is no static
+             * initialization order problem, and it works the same in every compiler.
+             * @todo Protect with a mutex for the multithreaded version.
+             */
+            static std::vector<ComponentInfo>& cmpinfo()
+            {
+                static std::vector<ComponentInfo> v;
+                return v;
+            }
     };
 
     using BundleId_t = std::uint32_t;  ///< Bundle ID type.
@@ -228,11 +236,37 @@ namespace Swelter
          */
         static const std::vector<CmpId_t>& ids(const BundleId_t id)
         {
-            debugAssertion(id < bundles.size());
+            debugAssertion(id < bundles().size());
 
-            return bundles[id];
+            return bundles()[id].sorted;
+        }
+
+        /**
+         * @brief Component IDs of a bundle, in the order its types were written.
+         *
+         * The k-th ID is the one of the k-th type of the bundle. World uses it to know which
+         * column each argument of create() or add() goes to.
+         * @param id ID of an already registered bundle.
+         * @return Its component IDs, unsorted.
+         * @pre `id` was returned by id().
+         * @warning The reference can stop being valid when a new bundle is registered.
+         */
+        static const std::vector<CmpId_t>& declaredIds(const BundleId_t id)
+        {
+            debugAssertion(id < bundles().size());
+
+            return bundles()[id].declared;
         }
         private:
+            /**
+             * @brief Component IDs of a registered bundle.
+             */
+            struct BundleInfo
+            {
+                std::vector<CmpId_t> sorted;    ///< Sorted IDs: the set of the bundle.
+                std::vector<CmpId_t> declared;  ///< Same IDs in the order of the types.
+            };
+
             /**
              * @brief Appends a new bundle to the registry.
              * @tparam Ts Component types, without cv-qualifiers or references.
@@ -241,13 +275,14 @@ namespace Swelter
             template<typename... Ts>
             static BundleId_t enlist()
             {
-                std::vector<CmpId_t> bundle = { CmpRegistry::id<Ts>()... };
-                
-                std::sort(bundle.begin() ,bundle.end());
+                std::vector<CmpId_t> declared = { CmpRegistry::id<Ts>()... };
+                std::vector<CmpId_t> sorted = declared;
 
-                bundles.emplace_back(std::move(bundle));
+                std::sort(sorted.begin(), sorted.end());
 
-                return bundles.size() - static_cast<std::size_t>(1);
+                bundles().emplace_back(BundleInfo{std::move(sorted), std::move(declared)});
+
+                return static_cast<BundleId_t>(bundles().size() - 1);
             }
 
             /**
@@ -263,10 +298,18 @@ namespace Swelter
 
                 return id;
             }
-            #if _MSC_VER 
-            static inline std::vector<std::vector<CmpId_t>> bundles{}; ///< Sorted component IDs of each bundle, indexed by ID. TODO: Use mutex. constinit removed due to MSVC compile error: "inline variables cannot be declared constinit"
-            #else
-            inline static constinit std::vector<std::vector<CmpId_t>> bundles{}; ///< Sorted component IDs of each bundle, indexed by ID. TODO: Use mutex.
-            #endif
+
+            /**
+             * @brief Component IDs of each bundle, indexed by ID.
+             *
+             * Function-local static: it is built on first use, so there is no static
+             * initialization order problem, and it works the same in every compiler.
+             * @todo Protect with a mutex for the multithreaded version.
+             */
+            static std::vector<BundleInfo>& bundles()
+            {
+                static std::vector<BundleInfo> v;
+                return v;
+            }
     };
 }

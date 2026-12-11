@@ -27,10 +27,39 @@
             "name": "release",
             "inherits": "base",
             "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+        },
+        {
+            "name": "bench",
+            "inherits": "release",
+            "cacheVariables": {
+                "HSECS_BUILD_BENCHMARKS": "ON",
+                "HSECS_BUILD_ENTT_BENCHMARKS": "ON",
+                "HSECS_BUILD_SANDBOX": "OFF",
+                "HSECS_BUILD_TESTS": "OFF",
+                "CMAKE_CXX_COMPILER": "g++"
+            }
+        },
+        {
+            "name": "bench-msvc",
+            "inherits": "bench",
+            "cacheVariables": {
+                "CMAKE_CXX_COMPILER": "cl"
+            }
+        },
+        {
+            "name": "bench-clang",
+            "inherits": "bench",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "clang-cl",
+                "CMAKE_CXX_COMPILER": "clang-cl"
+            }
         }
     ],
     "buildPresets": [
         { "name": "debug", "configurePreset": "debug" },
-        { "name": "release", "configurePreset": "release" }
+        { "name": "release", "configurePreset": "release" },
+        { "name": "bench", "configurePreset": "bench" },
+        { "name": "bench-msvc", "configurePreset": "bench-msvc" },
+        { "name": "bench-clang", "configurePreset": "bench-clang" }
     ]
 }

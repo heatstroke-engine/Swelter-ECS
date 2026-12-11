@@ -130,7 +130,7 @@ endif()
 
 if(HSECS_BUILD_BENCHMARKS)
     add_executable(hsecs_benchmarks benchmarks/benchmarks.cpp
-        benchmarks/benchmarks.hpp)
+        benchmarks/benchmarks.hpp benchmarks/bench_main.hpp)
     target_link_libraries(hsecs_benchmarks PRIVATE hs_ecs)
     target_link_libraries(hsecs_benchmarks PRIVATE benchmark::benchmark)
     target_compile_options(hsecs_benchmarks PRIVATE ${CXX_FLAGS_COMUNES})
@@ -141,7 +141,7 @@ if(HSECS_BUILD_ENTT_BENCHMARKS)
     FetchContent_Declare(entt GIT_REPOSITORY "https://github.com/skypjack/entt.git" GIT_TAG v4.0.0 GIT_SHALLOW true SYSTEM)
     FetchContent_MakeAvailable(entt)
     add_executable(entt_benchmarks benchmarks/enttbenchmarks.cpp
-        benchmarks/enttbenchmarks.hpp)
+        benchmarks/enttbenchmarks.hpp benchmarks/bench_main.hpp)
     target_link_libraries(entt_benchmarks PRIVATE benchmark::benchmark)
     target_link_libraries(entt_benchmarks PRIVATE EnTT::EnTT)
     target_compile_options(entt_benchmarks PRIVATE ${CXX_FLAGS_COMUNES})

@@ -65,17 +65,17 @@ namespace Swelter
         {
             Chunk* ret = nullptr;
 
-            if(frees.empty())
+            if(frees().empty())
             {
-                // Reserve first, so deallocate can always push into frees without allocating.
-                frees.reserve(owned.size() + 1);
-                owned.emplace_back(std::make_unique_for_overwrite<Chunk>());
-                ret = owned.back().get();
+                // Reserve first, so deallocate can always push into frees() without allocating.
+                frees().reserve(owned().size() + 1);
+                owned().emplace_back(std::make_unique_for_overwrite<Chunk>());
+                ret = owned().back().get();
             }
             else
             {
-                ret = frees.back();
-                frees.pop_back();
+                ret = frees().back();
+                frees().pop_back();
             }
             #ifdef HS_DEBUG_MODE
                 std::memset(ret->data,0xCD, CHUNK_SIZE);
@@ -94,14 +94,14 @@ namespace Swelter
         static void deallocate(Chunk* chunk) noexcept
         {
             debugAssertion(chunk != nullptr);
-            debugAssertion(std::ranges::find(frees, chunk) == frees.end());
-            debugAssertion(std::ranges::find(owned, chunk, &std::unique_ptr<Swelter::Chunk>::get) != owned.end());
+            debugAssertion(std::ranges::find(frees(), chunk) == frees().end());
+            debugAssertion(std::ranges::find(owned(), chunk, &std::unique_ptr<Swelter::Chunk>::get) != owned().end());
 
             #ifdef HS_DEBUG_MODE
                 std::memset(chunk->data,0xDD, CHUNK_SIZE);
             #endif
 
-            frees.emplace_back(chunk);
+            frees().emplace_back(chunk);
         }
 
         /**
@@ -109,7 +109,7 @@ namespace Swelter
          */
         static std::size_t ownedCount() noexcept
         {
-            return owned.size();
+            return owned().size();
         }
 
         /**
@@ -117,17 +117,31 @@ namespace Swelter
          */
         static std::size_t freeCount() noexcept
         {
-            return frees.size();
+            return frees().size();
         }
 
         private:
-            // TODO: Use mutex, constinit removed on MSVC.
-            #if _MSC_VER
-            inline static std::vector<Chunk*> frees;                  ///< Free chunks, used as a LIFO stack.
-            inline static std::vector<std::unique_ptr<Chunk>> owned;  ///< Every chunk created; owns their memory.
-            #else
-            inline static constinit std::vector<Chunk*> frees;                  ///< Free chunks, used as a LIFO stack.
-            inline static constinit std::vector<std::unique_ptr<Chunk>> owned;  ///< Every chunk created; owns their memory.
-            #endif
+            /**
+             * @brief Free chunks, used as a LIFO stack.
+             *
+             * Function-local static: it is built on first use, so there is no static
+             * initialization order problem, and it works the same in every compiler.
+             * @todo Protect with a mutex for the multithreaded version.
+             */
+            static std::vector<Chunk*>& frees()
+            {
+                static std::vector<Chunk*> v;
+                return v;
+            }
+
+            /**
+             * @brief Every chunk created; owns their memory.
+             * @copydetails frees()
+             */
+            static std::vector<std::unique_ptr<Chunk>>& owned()
+            {
+                static std::vector<std::unique_ptr<Chunk>> v;
+                return v;
+            }
     };
 }

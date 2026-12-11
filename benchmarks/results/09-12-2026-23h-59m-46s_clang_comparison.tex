@@ -1,0 +1,924 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs}
+\usepackage{adjustbox}
+\usepackage{textcomp}
+\usepackage{float}
+\usepackage{pgfplots}
+\usepgfplotslibrary{groupplots}
+\pgfplotsset{compat=1.18}
+
+% Same color for each ECS in every chart
+\definecolor{swcolor}{RGB}{214,96,26}
+\definecolor{enttcolor}{RGB}{38,110,180}
+\definecolor{dummycolor}{RGB}{120,120,120}
+
+\title{Swelter frente a EnTT\\Comparativa de los benchmarks}
+\date{10/12/2026}
+\author{}
+
+\begin{document}
+\maketitle
+\sloppy % long \texttt{} names can break lines
+
+\section*{Entorno}
+\begin{itemize}
+  \item CPU: 28 hilos lógicos a 3.42~GHz.
+  \item Cachés: L1 Data: 48 KiB, L1 Instruction: 32 KiB, L2 Unified: 2 MiB, L3 Unified: 33 MiB.
+  \item Google Benchmark v1.10.0, compilado en release. Los ejecutables se compilan en release con las mismas opciones y el runtime de C++ enlazado de forma estática.
+  \item Swelter: ejecución del 09/12/2026 23:39, 10 repeticiones por test, compilador Clang 22.1.3 (clang-cl).
+  \item EnTT v4.0.0: ejecución del 09/12/2026 23:59, 10 repeticiones por test, compilador Clang 22.1.3 (clang-cl).
+  \item Todos los tiempos son la media del tiempo real de las repeticiones. El CV es el coeficiente de variación (desviación típica / media).
+\end{itemize}
+
+\section*{Cómo se comparan}
+Los ejecutables tienen los mismos tests, con los mismos nombres, componentes, tamaños y preparación del mundo. Las equivalencias son:
+\begin{itemize}
+  \item Un \emph{tag} es un componente vacío. En Swelter forma parte del arquetipo, pero no ocupa columna.
+  \item En Swelter, registrar un sistema es crear su query, que guarda los \emph{arquetipos} que cumplen su firma. Los cambios estructurales no la tocan: se entera de los arquetipos nuevos la siguiente vez que itera.
+  \item En EnTT, lo equivalente a un sistema registrado es un \emph{owning group}: registrar un sistema es crear su group, y su \texttt{update} recorre ese group. Además, los tests de iteración se miden también con \emph{views} (sufijo \texttt{\_VIEW}), que no guardan nada y son la forma habitual de iterar en EnTT.
+  \item El pool de chunks de Swelter es global: cuando un test reconstruye el mundo, sus chunks vuelven al pool y el siguiente mundo los reutiliza. EnTT libera y vuelve a pedir su memoria con cada registro.
+\end{itemize}
+La columna \textbf{Sw/EnTT} es el tiempo de Swelter dividido entre el de EnTT: menor que 1 significa que Swelter es más rápido, y mayor que 1 que es más lento ese número de veces. En cada fila aparece en negrita el tiempo del más rápido.
+
+\section*{Resumen}
+Comparación con el mayor tamaño medido por Swelter y EnTT. Frente a EnTT, Swelter es más rápido en 15 de 21 tests y EnTT en 6.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{lrrrr}
+\toprule
+Test & Entidades & Swelter & EnTT & Sw/EnTT \\
+\midrule
+\texttt{CREATEENTITES} & 1\,000\,000 & 9.002 ms & \textbf{7.201 ms} & $\times$1.25 \\
+\texttt{CREATE1CMP} & 1\,000\,000 & 10.447 ms & \textbf{9.508 ms} & $\times$1.10 \\
+\texttt{CREATE3CMPS} & 1\,000\,000 & \textbf{11.693 ms} & 28.250 ms & $\times$0.41 \\
+\texttt{CREATE5CMPS} & 1\,000\,000 & \textbf{15.738 ms} & 50.427 ms & $\times$0.31 \\
+\texttt{ERASEENTITYW1CMP} & 1\,000\,000 & \textbf{4.741 ms} & 18.892 ms & $\times$0.25 \\
+\texttt{ERASEENTITYW3CMPS} & 1\,000\,000 & \textbf{6.984 ms} & 28.685 ms & $\times$0.24 \\
+\texttt{ERASEENTITYW5CMPS} & 1\,000\,000 & \textbf{11.034 ms} & 44.529 ms & $\times$0.25 \\
+\texttt{ERASECMP} & 1\,000\,000 & 12.154 ms & \textbf{7.233 ms} & $\times$1.68 \\
+\texttt{ERASECMPS} & 1\,000\,000 & \textbf{14.127 ms} & 14.506 ms & $\times$0.97 \\
+\texttt{DESTROYENTITIES} & 1\,000\,000 & \textbf{3.623 ms} & 15.453 ms & $\times$0.23 \\
+\texttt{GETCMP} & 1\,000\,000 & 2.496 ms & \textbf{1.963 ms} & $\times$1.27 \\
+\texttt{ITERATESINGLECMP} & 1\,000\,000 & \textbf{18.269 \textmu s} & 249.722 \textmu s & $\times$0.07 \\
+\texttt{ITERATETWOCMPS} & 1\,000\,000 & \textbf{468.978 \textmu s} & 717.726 \textmu s & $\times$0.65 \\
+\texttt{ITERATETWOCMPSHALF} & 1\,000\,000 & \textbf{133.622 \textmu s} & 341.197 \textmu s & $\times$0.39 \\
+\texttt{ADDREMOVECMP} & 1\,000\,000 & 40.267 ms & \textbf{13.430 ms} & $\times$3.00 \\
+\texttt{ADDREMOVECMPCACHED} & 1\,000\,000 & 39.959 ms & \textbf{27.193 ms} & $\times$1.47 \\
+\texttt{REGISTERSYSTEM} & 1\,000\,000 & \textbf{34.4 ns} & 8.217 ms & $\times$4.2e-6 \\
+\texttt{DESTROYENTITIESCACHED} & 1\,000\,000 & \textbf{7.822 ms} & 59.465 ms & $\times$0.13 \\
+\texttt{GAMESCENARIO} & 1\,000\,000 & \textbf{398.416 \textmu s} & 859.458 \textmu s & $\times$0.46 \\
+\texttt{CREATEWITH3CMPS} & 1\,000\,000 & \textbf{11.473 ms} & 34.028 ms & $\times$0.34 \\
+\texttt{CREATEWITH5CMPS} & 1\,000\,000 & \textbf{12.659 ms} & 58.022 ms & $\times$0.22 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\section*{Gráficos}
+\subsection*{Relación de tiempos}
+Cada barra es Sw/EnTT con el mayor tamaño común, en escala logarítmica. Las barras a la derecha de la línea son tests en los que Swelter es más lento; las de la izquierda, tests en los que es más rápido.
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar, xmode=log, log origin=0, log basis x=10,
+  width=0.85\textwidth, height=17.25cm,
+  bar width=7pt, y dir=reverse,
+  ytick={0,...,20},
+  yticklabels={\texttt{CREATEENTITES},\texttt{CREATE1CMP},\texttt{CREATE3CMPS},\texttt{CREATE5CMPS},\texttt{ERASEENTITYW1CMP},\texttt{ERASEENTITYW3CMPS},\texttt{ERASEENTITYW5CMPS},\texttt{ERASECMP},\texttt{ERASECMPS},\texttt{DESTROYENTITIES},\texttt{GETCMP},\texttt{ITERATESINGLECMP},\texttt{ITERATETWOCMPS},\texttt{ITERATETWOCMPSHALF},\texttt{ADDREMOVECMP},\texttt{ADDREMOVECMPCACHED},\texttt{REGISTERSYSTEM},\texttt{DESTROYENTITIESCACHED},\texttt{GAMESCENARIO},\texttt{CREATEWITH3CMPS},\texttt{CREATEWITH5CMPS}},
+  yticklabel style={font=\scriptsize},
+  xlabel={Tiempo de Swelter / tiempo del otro ECS (escala logarítmica)},
+  xmajorgrids, grid style={gray!25},
+  enlarge y limits=0.03,
+  nodes near coords={\pgfmathprintnumber[fixed,precision=2]{\pgfplotspointmeta}},
+  point meta=rawx, nodes near coords style={font=\tiny},
+]
+\addplot[fill=enttcolor!60, draw=enttcolor] coordinates {
+  (1.25019,0)
+  (1.09882,1)
+  (0.41391,2)
+  (0.312098,3)
+  (0.250953,4)
+  (0.243456,5)
+  (0.247802,6)
+  (1.68024,7)
+  (0.973873,8)
+  (0.234476,9)
+  (1.2713,10)
+  (0.0731565,11)
+  (0.653421,12)
+  (0.391626,13)
+  (2.99825,14)
+  (1.46944,15)
+  (4.18726E-06,16)
+  (0.131533,17)
+  (0.463566,18)
+  (0.337163,19)
+  (0.218182,20)
+};
+\draw[black, thick] (axis cs:1,-1) -- (axis cs:1,21);
+\end{axis}
+\end{tikzpicture}
+\end{figure}
+
+\subsection*{Tiempo por test}
+Un gráfico por test, con el mayor tamaño medido por Swelter y EnTT (el mismo que en el resumen). Cada barra es el tiempo medio de un ECS, en escala lineal y en la unidad más legible para ese test; encima de cada barra aparece su valor. Si el dummy no tiene resultado con ese tamaño, su barra no aparece.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 1, horizontal sep=1.8cm},
+  width=0.45\textwidth, height=5.2cm,
+  ybar, /pgf/bar shift=0pt, /pgf/bar width=18pt, symbolic x coords={EnTT,Swelter}, xtick={EnTT,Swelter},
+  ymin=0, enlarge x limits=0.3, enlarge y limits={upper, value=0.18},
+  point meta=explicit symbolic, nodes near coords, nodes near coords style={font=\tiny},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+  title style={font=\small}, tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  ymajorgrids, grid style={gray!25},
+]
+\nextgroupplot[title={\texttt{CREATEENTITES} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,7.2008481111) [7.201 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,9.0024524) [9.002 ms]};
+\nextgroupplot[title={\texttt{CREATE1CMP} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,9.5077596) [9.508 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,10.4473245312) [10.447 ms]};
+\end{groupplot}
+\end{tikzpicture}
+\end{figure}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 1, horizontal sep=1.8cm},
+  width=0.45\textwidth, height=5.2cm,
+  ybar, /pgf/bar shift=0pt, /pgf/bar width=18pt, symbolic x coords={EnTT,Swelter}, xtick={EnTT,Swelter},
+  ymin=0, enlarge x limits=0.3, enlarge y limits={upper, value=0.18},
+  point meta=explicit symbolic, nodes near coords, nodes near coords style={font=\tiny},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+  title style={font=\small}, tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  ymajorgrids, grid style={gray!25},
+]
+\nextgroupplot[title={\texttt{CREATE3CMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,28.2504064285) [28.250 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,11.6931232812) [11.693 ms]};
+\nextgroupplot[title={\texttt{CREATE5CMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,50.4269849999) [50.427 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,15.7381656) [15.738 ms]};
+\end{groupplot}
+\end{tikzpicture}
+\end{figure}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 1, horizontal sep=1.8cm},
+  width=0.45\textwidth, height=5.2cm,
+  ybar, /pgf/bar shift=0pt, /pgf/bar width=18pt, symbolic x coords={EnTT,Swelter}, xtick={EnTT,Swelter},
+  ymin=0, enlarge x limits=0.3, enlarge y limits={upper, value=0.18},
+  point meta=explicit symbolic, nodes near coords, nodes near coords style={font=\tiny},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+  title style={font=\small}, tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  ymajorgrids, grid style={gray!25},
+]
+\nextgroupplot[title={\texttt{ERASEENTITYW1CMP} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,18.8917167567) [18.892 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,4.7409405) [4.741 ms]};
+\nextgroupplot[title={\texttt{ERASEENTITYW3CMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,28.6851445454) [28.685 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,6.9835774445) [6.984 ms]};
+\end{groupplot}
+\end{tikzpicture}
+\end{figure}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 1, horizontal sep=1.8cm},
+  width=0.45\textwidth, height=5.2cm,
+  ybar, /pgf/bar shift=0pt, /pgf/bar width=18pt, symbolic x coords={EnTT,Swelter}, xtick={EnTT,Swelter},
+  ymin=0, enlarge x limits=0.3, enlarge y limits={upper, value=0.18},
+  point meta=explicit symbolic, nodes near coords, nodes near coords style={font=\tiny},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+  title style={font=\small}, tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  ymajorgrids, grid style={gray!25},
+]
+\nextgroupplot[title={\texttt{ERASEENTITYW5CMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,44.52948) [44.529 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,11.0344944444) [11.034 ms]};
+\nextgroupplot[title={\texttt{ERASECMP} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,7.2332657143) [7.233 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,12.15360125) [12.154 ms]};
+\end{groupplot}
+\end{tikzpicture}
+\end{figure}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 1, horizontal sep=1.8cm},
+  width=0.45\textwidth, height=5.2cm,
+  ybar, /pgf/bar shift=0pt, /pgf/bar width=18pt, symbolic x coords={EnTT,Swelter}, xtick={EnTT,Swelter},
+  ymin=0, enlarge x limits=0.3, enlarge y limits={upper, value=0.18},
+  point meta=explicit symbolic, nodes near coords, nodes near coords style={font=\tiny},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+  title style={font=\small}, tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  ymajorgrids, grid style={gray!25},
+]
+\nextgroupplot[title={\texttt{ERASECMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,14.5058174) [14.506 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,14.1268180357) [14.127 ms]};
+\nextgroupplot[title={\texttt{DESTROYENTITIES} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,15.4531624) [15.453 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,3.6233943628) [3.623 ms]};
+\end{groupplot}
+\end{tikzpicture}
+\end{figure}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 1, horizontal sep=1.8cm},
+  width=0.45\textwidth, height=5.2cm,
+  ybar, /pgf/bar shift=0pt, /pgf/bar width=18pt, symbolic x coords={EnTT,Swelter}, xtick={EnTT,Swelter},
+  ymin=0, enlarge x limits=0.3, enlarge y limits={upper, value=0.18},
+  point meta=explicit symbolic, nodes near coords, nodes near coords style={font=\tiny},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+  title style={font=\small}, tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  ymajorgrids, grid style={gray!25},
+]
+\nextgroupplot[title={\texttt{GETCMP} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,1.9634203768) [1.963 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,2.4961028929) [2.496 ms]};
+\nextgroupplot[title={\texttt{ITERATESINGLECMP} (1\,000\,000 entidades)}, ylabel={Tiempo (\textmu s)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,249.7220214284) [249.722 \textmu s]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,18.2687897464) [18.269 \textmu s]};
+\end{groupplot}
+\end{tikzpicture}
+\end{figure}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 1, horizontal sep=1.8cm},
+  width=0.45\textwidth, height=5.2cm,
+  ybar, /pgf/bar shift=0pt, /pgf/bar width=18pt, symbolic x coords={EnTT,Swelter}, xtick={EnTT,Swelter},
+  ymin=0, enlarge x limits=0.3, enlarge y limits={upper, value=0.18},
+  point meta=explicit symbolic, nodes near coords, nodes near coords style={font=\tiny},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+  title style={font=\small}, tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  ymajorgrids, grid style={gray!25},
+]
+\nextgroupplot[title={\texttt{ITERATETWOCMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (\textmu s)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,717.726339286) [717.726 \textmu s]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,468.9775150703) [468.978 \textmu s]};
+\nextgroupplot[title={\texttt{ITERATETWOCMPSHALF} (1\,000\,000 entidades)}, ylabel={Tiempo (\textmu s)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,341.1974447569) [341.197 \textmu s]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,133.6218340698) [133.622 \textmu s]};
+\end{groupplot}
+\end{tikzpicture}
+\end{figure}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 1, horizontal sep=1.8cm},
+  width=0.45\textwidth, height=5.2cm,
+  ybar, /pgf/bar shift=0pt, /pgf/bar width=18pt, symbolic x coords={EnTT,Swelter}, xtick={EnTT,Swelter},
+  ymin=0, enlarge x limits=0.3, enlarge y limits={upper, value=0.18},
+  point meta=explicit symbolic, nodes near coords, nodes near coords style={font=\tiny},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+  title style={font=\small}, tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  ymajorgrids, grid style={gray!25},
+]
+\nextgroupplot[title={\texttt{ADDREMOVECMP} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,13.4302208) [13.430 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,40.2671905555) [40.267 ms]};
+\nextgroupplot[title={\texttt{ADDREMOVECMPCACHED} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,27.1932396154) [27.193 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,39.9587155556) [39.959 ms]};
+\end{groupplot}
+\end{tikzpicture}
+\end{figure}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 1, horizontal sep=1.8cm},
+  width=0.45\textwidth, height=5.2cm,
+  ybar, /pgf/bar shift=0pt, /pgf/bar width=18pt, symbolic x coords={EnTT,Swelter}, xtick={EnTT,Swelter},
+  ymin=0, enlarge x limits=0.3, enlarge y limits={upper, value=0.18},
+  point meta=explicit symbolic, nodes near coords, nodes near coords style={font=\tiny},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+  title style={font=\small}, tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  ymajorgrids, grid style={gray!25},
+]
+\nextgroupplot[title={\texttt{REGISTERSYSTEM} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,8.2165614444) [8.217 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,0.0000344049) [34.4 ns]};
+\nextgroupplot[title={\texttt{DESTROYENTITIESCACHED} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,59.465469091) [59.465 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,7.8216891111) [7.822 ms]};
+\end{groupplot}
+\end{tikzpicture}
+\end{figure}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 1, horizontal sep=1.8cm},
+  width=0.45\textwidth, height=5.2cm,
+  ybar, /pgf/bar shift=0pt, /pgf/bar width=18pt, symbolic x coords={EnTT,Swelter}, xtick={EnTT,Swelter},
+  ymin=0, enlarge x limits=0.3, enlarge y limits={upper, value=0.18},
+  point meta=explicit symbolic, nodes near coords, nodes near coords style={font=\tiny},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+  title style={font=\small}, tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  ymajorgrids, grid style={gray!25},
+]
+\nextgroupplot[title={\texttt{GAMESCENARIO} (1\,000\,000 entidades)}, ylabel={Tiempo (\textmu s)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,859.458404018) [859.458 \textmu s]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,398.4158734765) [398.416 \textmu s]};
+\nextgroupplot[title={\texttt{CREATEWITH3CMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,34.0276300001) [34.028 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,11.4728629688) [11.473 ms]};
+\end{groupplot}
+\end{tikzpicture}
+\end{figure}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=1 by 1, horizontal sep=1.8cm},
+  width=0.45\textwidth, height=5.2cm,
+  ybar, /pgf/bar shift=0pt, /pgf/bar width=18pt, symbolic x coords={EnTT,Swelter}, xtick={EnTT,Swelter},
+  ymin=0, enlarge x limits=0.3, enlarge y limits={upper, value=0.18},
+  point meta=explicit symbolic, nodes near coords, nodes near coords style={font=\tiny},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+  title style={font=\small}, tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  ymajorgrids, grid style={gray!25},
+]
+\nextgroupplot[title={\texttt{CREATEWITH5CMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,58.021731) [58.022 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,12.6592980357) [12.659 ms]};
+\end{groupplot}
+\end{tikzpicture}
+\end{figure}
+
+\section*{Resultados detallados}
+
+\subsection*{\texttt{BM\_CREATEENTITES}}
+Crear N entidades vacías en un mundo vacío. La construcción del mundo no se mide.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & 8.012 \textmu s & 0.6\,\% & \textbf{5.917 \textmu s} & 0.8\,\% & $\times$1.35 \\
+10\,000 & 81.056 \textmu s & 0.3\,\% & \textbf{57.147 \textmu s} & 0.5\,\% & $\times$1.42 \\
+100\,000 & 865.126 \textmu s & 10.5\,\% & \textbf{613.518 \textmu s} & 1.4\,\% & $\times$1.41 \\
+1\,000\,000 & 9.002 ms & 1.5\,\% & \textbf{7.201 ms} & 1.5\,\% & $\times$1.25 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_CREATE1CMP}}
+Añadir 1 componente (\texttt{CPhysics}) a N entidades vacías.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & 10.817 \textmu s & 0.3\,\% & \textbf{7.245 \textmu s} & 0.2\,\% & $\times$1.49 \\
+10\,000 & 102.971 \textmu s & 0.8\,\% & \textbf{65.924 \textmu s} & 0.6\,\% & $\times$1.56 \\
+100\,000 & 1.037 ms & 1.1\,\% & \textbf{672.033 \textmu s} & 0.8\,\% & $\times$1.54 \\
+1\,000\,000 & 10.447 ms & 1.9\,\% & \textbf{9.508 ms} & 0.8\,\% & $\times$1.10 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_CREATE3CMPS}}
+Añadir 3 componentes (\texttt{CPhysics}, \texttt{CRender}, \texttt{CTransform}) a N entidades vacías. En Swelter es un solo \texttt{add}: una sola mudanza de arquetipo.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & \textbf{12.152 \textmu s} & 0.2\,\% & 21.435 \textmu s & 0.2\,\% & $\times$0.57 \\
+10\,000 & \textbf{117.228 \textmu s} & 0.7\,\% & 196.645 \textmu s & 0.5\,\% & $\times$0.60 \\
+100\,000 & \textbf{1.174 ms} & 1.1\,\% & 2.137 ms & 1.1\,\% & $\times$0.55 \\
+1\,000\,000 & \textbf{11.693 ms} & 1.3\,\% & 28.250 ms & 1.1\,\% & $\times$0.41 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_CREATE5CMPS}}
+Añadir 5 componentes (\texttt{CPhysics}, \texttt{CRender}, \texttt{CTransform}, \texttt{CGeneric<0>}, \texttt{CGeneric<1>}) a N entidades vacías. En Swelter es un solo \texttt{add}.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & \textbf{15.456 \textmu s} & 0.4\,\% & 37.512 \textmu s & 0.4\,\% & $\times$0.41 \\
+10\,000 & \textbf{154.326 \textmu s} & 0.6\,\% & 346.259 \textmu s & 0.6\,\% & $\times$0.45 \\
+100\,000 & \textbf{1.537 ms} & 0.6\,\% & 3.523 ms & 0.9\,\% & $\times$0.44 \\
+1\,000\,000 & \textbf{15.738 ms} & 1.6\,\% & 50.427 ms & 0.7\,\% & $\times$0.31 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_ERASEENTITYW1CMP}}
+Destruir N entidades con 1 componente. Sin sistemas registrados.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & \textbf{4.743 \textmu s} & 0.2\,\% & 18.404 \textmu s & 1.3\,\% & $\times$0.26 \\
+10\,000 & \textbf{46.740 \textmu s} & 1.3\,\% & 186.450 \textmu s & 0.8\,\% & $\times$0.25 \\
+100\,000 & \textbf{467.763 \textmu s} & 1.4\,\% & 1.873 ms & 0.5\,\% & $\times$0.25 \\
+1\,000\,000 & \textbf{4.741 ms} & 0.4\,\% & 18.892 ms & 0.4\,\% & $\times$0.25 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_ERASEENTITYW3CMPS}}
+Destruir N entidades con 3 componentes. Sin sistemas registrados.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & \textbf{7.182 \textmu s} & 0.3\,\% & 25.648 \textmu s & 0.6\,\% & $\times$0.28 \\
+10\,000 & \textbf{69.372 \textmu s} & 0.4\,\% & 274.769 \textmu s & 0.8\,\% & $\times$0.25 \\
+100\,000 & \textbf{679.786 \textmu s} & 0.4\,\% & 2.777 ms & 0.9\,\% & $\times$0.24 \\
+1\,000\,000 & \textbf{6.984 ms} & 0.4\,\% & 28.685 ms & 1.4\,\% & $\times$0.24 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_ERASEENTITYW5CMPS}}
+Destruir N entidades con 5 componentes. Sin sistemas registrados.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & \textbf{10.410 \textmu s} & 0.4\,\% & 38.778 \textmu s & 0.2\,\% & $\times$0.27 \\
+10\,000 & \textbf{101.406 \textmu s} & 0.7\,\% & 400.674 \textmu s & 1.0\,\% & $\times$0.25 \\
+100\,000 & \textbf{1.000 ms} & 0.4\,\% & 4.418 ms & 2.1\,\% & $\times$0.23 \\
+1\,000\,000 & \textbf{11.034 ms} & 1.4\,\% & 44.529 ms & 2.8\,\% & $\times$0.25 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_ERASECMP}}
+Quitar 1 componente (\texttt{CPhysics}) a N entidades. Sin sistemas registrados.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & 11.931 \textmu s & 0.3\,\% & \textbf{7.177 \textmu s} & 0.4\,\% & $\times$1.66 \\
+10\,000 & 120.257 \textmu s & 1.0\,\% & \textbf{71.543 \textmu s} & 1.3\,\% & $\times$1.68 \\
+100\,000 & 1.186 ms & 0.5\,\% & \textbf{712.767 \textmu s} & 0.3\,\% & $\times$1.66 \\
+1\,000\,000 & 12.154 ms & 1.8\,\% & \textbf{7.233 ms} & 0.5\,\% & $\times$1.68 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_ERASECMPS}}
+Quitar 2 componentes (\texttt{CPhysics}, \texttt{CTransform}) a N entidades. Sin sistemas registrados. En Swelter es un solo \texttt{remove}.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & 14.324 \textmu s & 0.6\,\% & \textbf{13.727 \textmu s} & 0.3\,\% & $\times$1.04 \\
+10\,000 & 142.823 \textmu s & 1.3\,\% & \textbf{137.632 \textmu s} & 0.3\,\% & $\times$1.04 \\
+100\,000 & 1.406 ms & 1.5\,\% & \textbf{1.385 ms} & 0.5\,\% & $\times$1.01 \\
+1\,000\,000 & \textbf{14.127 ms} & 0.7\,\% & 14.506 ms & 0.9\,\% & $\times$0.97 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_DESTROYENTITIES}}
+Destruir N entidades vacías. Sin sistemas registrados.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & \textbf{3.569 \textmu s} & 0.2\,\% & 15.169 \textmu s & 0.3\,\% & $\times$0.24 \\
+10\,000 & \textbf{33.581 \textmu s} & 1.5\,\% & 153.223 \textmu s & 0.4\,\% & $\times$0.22 \\
+100\,000 & \textbf{325.681 \textmu s} & 1.1\,\% & 1.533 ms & 0.5\,\% & $\times$0.21 \\
+1\,000\,000 & \textbf{3.623 ms} & 5.3\,\% & 15.453 ms & 0.4\,\% & $\times$0.23 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_GETCMP}}
+Acceder y escribir \texttt{CPhysics} de N entidades por su identificador, en orden de creación.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & 2.300 \textmu s & 0.8\,\% & \textbf{1.873 \textmu s} & 2.5\,\% & $\times$1.23 \\
+10\,000 & 22.817 \textmu s & 0.5\,\% & \textbf{19.274 \textmu s} & 1.4\,\% & $\times$1.18 \\
+100\,000 & 236.621 \textmu s & 1.2\,\% & \textbf{194.296 \textmu s} & 0.6\,\% & $\times$1.22 \\
+1\,000\,000 & 2.496 ms & 1.2\,\% & \textbf{1.963 ms} & 0.5\,\% & $\times$1.27 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_ITERATESINGLECMP}}
+\texttt{RenderSystem} (1 componente) sobre N entidades que cumplen su firma.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT (group)} & \multicolumn{3}{c}{EnTT (view)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+Entidades & Media & CV & Media & CV & Sw/EnTT & Media & CV & Sw/view \\
+\midrule
+1\,000 & \textbf{7.5 ns} & 1.1\,\% & 252.5 ns & 0.3\,\% & $\times$0.03 & 256.6 ns & 0.6\,\% & $\times$0.03 \\
+10\,000 & \textbf{39.9 ns} & 1.7\,\% & 2.516 \textmu s & 2.5\,\% & $\times$0.02 & 2.486 \textmu s & 0.8\,\% & $\times$0.02 \\
+100\,000 & \textbf{1.164 \textmu s} & 2.6\,\% & 24.763 \textmu s & 1.1\,\% & $\times$0.05 & 25.719 \textmu s & 0.7\,\% & $\times$0.05 \\
+1\,000\,000 & \textbf{18.269 \textmu s} & 0.9\,\% & 249.722 \textmu s & 0.7\,\% & $\times$0.07 & 254.846 \textmu s & 0.8\,\% & $\times$0.07 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_ITERATETWOCMPS}}
+\texttt{PhysicsSystem} (2 componentes) sobre N entidades que cumplen su firma.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT (group)} & \multicolumn{3}{c}{EnTT (view)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+Entidades & Media & CV & Media & CV & Sw/EnTT & Media & CV & Sw/view \\
+\midrule
+1\,000 & \textbf{136.5 ns} & 1.6\,\% & 610.7 ns & 1.1\,\% & $\times$0.22 & 1.291 \textmu s & 5.2\,\% & $\times$0.11 \\
+10\,000 & \textbf{1.746 \textmu s} & 0.5\,\% & 6.626 \textmu s & 0.8\,\% & $\times$0.26 & 13.968 \textmu s & 2.4\,\% & $\times$0.12 \\
+100\,000 & \textbf{21.946 \textmu s} & 0.3\,\% & 68.093 \textmu s & 1.9\,\% & $\times$0.32 & 145.489 \textmu s & 5.7\,\% & $\times$0.15 \\
+1\,000\,000 & \textbf{468.978 \textmu s} & 0.8\,\% & 717.726 \textmu s & 4.2\,\% & $\times$0.65 & 1.568 ms & 7.5\,\% & $\times$0.30 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_ITERATETWOCMPSHALF}}
+\texttt{PhysicsSystem} sobre N entidades de las que solo la mitad cumple su firma. En Swelter las que la cumplen están en su propio arquetipo, así que la iteración sigue siendo contigua.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT (group)} & \multicolumn{3}{c}{EnTT (view)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+Entidades & Media & CV & Media & CV & Sw/EnTT & Media & CV & Sw/view \\
+\midrule
+1\,000 & \textbf{54.8 ns} & 0.5\,\% & 321.8 ns & 3.8\,\% & $\times$0.17 & 617.3 ns & 3.6\,\% & $\times$0.09 \\
+10\,000 & \textbf{691.0 ns} & 0.5\,\% & 3.418 \textmu s & 2.3\,\% & $\times$0.20 & 6.807 \textmu s & 5.4\,\% & $\times$0.10 \\
+100\,000 & \textbf{7.408 \textmu s} & 5.2\,\% & 33.236 \textmu s & 1.7\,\% & $\times$0.22 & 69.350 \textmu s & 1.4\,\% & $\times$0.11 \\
+1\,000\,000 & \textbf{133.622 \textmu s} & 1.3\,\% & 341.197 \textmu s & 2.5\,\% & $\times$0.39 & 719.881 \textmu s & 5.0\,\% & $\times$0.19 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_ADDREMOVECMP}}
+Añadir y quitar \texttt{CHealth} a N entidades con sistemas registrados, sin que cambie ninguna caché del dummy ni ningún group.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & 37.998 \textmu s & 0.6\,\% & \textbf{13.053 \textmu s} & 0.7\,\% & $\times$2.91 \\
+10\,000 & 379.983 \textmu s & 0.7\,\% & \textbf{133.273 \textmu s} & 0.5\,\% & $\times$2.85 \\
+100\,000 & 3.849 ms & 0.6\,\% & \textbf{1.330 ms} & 0.6\,\% & $\times$2.89 \\
+1\,000\,000 & 40.267 ms & 0.8\,\% & \textbf{13.430 ms} & 0.8\,\% & $\times$3.00 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_ADDREMOVECMPCACHED}}
+Añadir y quitar \texttt{CHealth} a N entidades: cada una entra y sale de la caché del dummy y del group de EnTT de \texttt{HealthSystem}. Las queries de Swelter guardan arquetipos, así que no se tocan.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & 38.867 \textmu s & 3.2\,\% & \textbf{27.199 \textmu s} & 3.4\,\% & $\times$1.43 \\
+10\,000 & 380.813 \textmu s & 0.7\,\% & \textbf{265.947 \textmu s} & 0.2\,\% & $\times$1.43 \\
+100\,000 & 3.856 ms & 0.9\,\% & \textbf{2.677 ms} & 0.4\,\% & $\times$1.44 \\
+1\,000\,000 & 39.959 ms & 1.4\,\% & \textbf{27.193 ms} & 0.9\,\% & $\times$1.47 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_REGISTERSYSTEM}}
+Registrar \texttt{PhysicsSystem} con N entidades ya creadas que cumplen su firma. En el dummy, llenar su caché; en EnTT, crear su group; en Swelter, crear su query, que cuesta O(arquetipos) y no depende de N.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & \textbf{34.5 ns} & 0.4\,\% & 8.164 \textmu s & 0.3\,\% & $\times$4.2e-3 \\
+10\,000 & \textbf{34.4 ns} & 0.2\,\% & 77.870 \textmu s & 0.5\,\% & $\times$4.4e-4 \\
+100\,000 & \textbf{34.4 ns} & 0.2\,\% & 786.556 \textmu s & 0.7\,\% & $\times$4.4e-5 \\
+1\,000\,000 & \textbf{34.4 ns} & 0.2\,\% & 8.217 ms & 1.3\,\% & $\times$4.2e-6 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_DESTROYENTITIESCACHED}}
+Destruir N entidades que están en las cachés del dummy y en los groups de EnTT de \texttt{PhysicsSystem} y \texttt{HealthSystem}. Las queries de Swelter no se tocan.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & \textbf{7.319 \textmu s} & 0.8\,\% & 57.445 \textmu s & 0.5\,\% & $\times$0.13 \\
+10\,000 & \textbf{71.019 \textmu s} & 1.7\,\% & 570.637 \textmu s & 0.6\,\% & $\times$0.12 \\
+100\,000 & \textbf{713.904 \textmu s} & 1.4\,\% & 5.880 ms & 1.5\,\% & $\times$0.12 \\
+1\,000\,000 & \textbf{7.822 ms} & 3.5\,\% & 59.465 ms & 0.7\,\% & $\times$0.13 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_GAMESCENARIO}}
+Un frame con \texttt{PhysicsSystem}, \texttt{HealthSystem} y \texttt{RenderSystem} sobre un mundo heterogéneo: 50\,\% unidades, 30\,\% decorado y 20\,\% proyectiles.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT (group)} & \multicolumn{3}{c}{EnTT (view)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+Entidades & Media & CV & Media & CV & Sw/EnTT & Media & CV & Sw/view \\
+\midrule
+1\,000 & \textbf{122.5 ns} & 0.8\,\% & 827.1 ns & 3.1\,\% & $\times$0.15 & 1.668 \textmu s & 5.0\,\% & $\times$0.07 \\
+10\,000 & \textbf{1.375 \textmu s} & 0.4\,\% & 8.371 \textmu s & 1.4\,\% & $\times$0.16 & 16.236 \textmu s & 2.8\,\% & $\times$0.08 \\
+100\,000 & \textbf{20.041 \textmu s} & 1.4\,\% & 82.497 \textmu s & 1.9\,\% & $\times$0.24 & 174.535 \textmu s & 2.8\,\% & $\times$0.11 \\
+1\,000\,000 & \textbf{398.416 \textmu s} & 1.1\,\% & 859.458 \textmu s & 2.8\,\% & $\times$0.46 & 1.846 ms & 6.3\,\% & $\times$0.22 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_CREATEWITH3CMPS}}
+Crear N entidades con 3 componentes (\texttt{CPhysics}, \texttt{CRender}, \texttt{CTransform}). En Swelter, una sola llamada que crea la entidad directamente en su arquetipo final; en EnTT, \texttt{create} y un \texttt{emplace} por componente.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & \textbf{10.814 \textmu s} & 0.2\,\% & 26.925 \textmu s & 0.2\,\% & $\times$0.40 \\
+10\,000 & \textbf{106.029 \textmu s} & 0.2\,\% & 249.357 \textmu s & 0.7\,\% & $\times$0.43 \\
+100\,000 & \textbf{1.064 ms} & 0.7\,\% & 2.550 ms & 0.7\,\% & $\times$0.42 \\
+1\,000\,000 & \textbf{11.473 ms} & 0.5\,\% & 34.028 ms & 0.8\,\% & $\times$0.34 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_CREATEWITH5CMPS}}
+Igual que \texttt{CREATEWITH3CMPS} con 5 componentes (añade \texttt{CGeneric<0>} y \texttt{CGeneric<1>}).
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Swelter} & \multicolumn{3}{c}{EnTT} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Sw/EnTT \\
+\midrule
+1\,000 & \textbf{12.085 \textmu s} & 0.7\,\% & 42.365 \textmu s & 0.4\,\% & $\times$0.29 \\
+10\,000 & \textbf{116.589 \textmu s} & 0.5\,\% & 395.379 \textmu s & 1.1\,\% & $\times$0.29 \\
+100\,000 & \textbf{1.196 ms} & 0.8\,\% & 4.096 ms & 0.7\,\% & $\times$0.29 \\
+1\,000\,000 & \textbf{12.659 ms} & 0.6\,\% & 58.022 ms & 0.6\,\% & $\times$0.22 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\section*{Variantes de Swelter}
+Tests que solo existen en Swelter. Cada uno se compara con su test base, el mismo nombre sin el sufijo: mismo mundo y mismo trabajo por entidad. La columna \textbf{Var/Base} es el tiempo de la variante dividido entre el del test base.
+
+\subsection*{\texttt{BM\_ITERATESINGLECMP\_CHUNK}}
+El mismo test con \texttt{eachChunk} y un bucle escrito a mano sobre los spans de cada chunk, en lugar de \texttt{each}. La diferencia es el coste de \texttt{each}.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{\texttt{ITERATESINGLECMP}} & \multicolumn{3}{c}{\texttt{ITERATESINGLECMP\_CHUNK}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Var/Base \\
+\midrule
+1\,000 & 7.5 ns & 1.1\,\% & \textbf{7.4 ns} & 0.4\,\% & $\times$0.99 \\
+10\,000 & \textbf{39.9 ns} & 1.7\,\% & 45.6 ns & 5.1\,\% & $\times$1.14 \\
+100\,000 & \textbf{1.164 \textmu s} & 2.6\,\% & 1.230 \textmu s & 1.5\,\% & $\times$1.06 \\
+1\,000\,000 & 18.269 \textmu s & 0.9\,\% & \textbf{18.253 \textmu s} & 1.0\,\% & $\times$1.00 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_ITERATETWOCMPS\_CHUNK}}
+El mismo test con \texttt{eachChunk} y un bucle escrito a mano sobre los spans de cada chunk, en lugar de \texttt{each}. La diferencia es el coste de \texttt{each}.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{\texttt{ITERATETWOCMPS}} & \multicolumn{3}{c}{\texttt{ITERATETWOCMPS\_CHUNK}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Var/Base \\
+\midrule
+1\,000 & \textbf{136.5 ns} & 1.6\,\% & 264.4 ns & 0.5\,\% & $\times$1.94 \\
+10\,000 & \textbf{1.746 \textmu s} & 0.5\,\% & 3.989 \textmu s & 3.1\,\% & $\times$2.28 \\
+100\,000 & \textbf{21.946 \textmu s} & 0.3\,\% & 46.737 \textmu s & 3.0\,\% & $\times$2.13 \\
+1\,000\,000 & \textbf{468.978 \textmu s} & 0.8\,\% & 727.694 \textmu s & 0.7\,\% & $\times$1.55 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_ITERATETWOCMPSHALF\_CHUNK}}
+El mismo test con \texttt{eachChunk} y un bucle escrito a mano sobre los spans de cada chunk, en lugar de \texttt{each}. La diferencia es el coste de \texttt{each}.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{\texttt{ITERATETWOCMPSHALF}} & \multicolumn{3}{c}{\texttt{ITERATETWOCMPSHALF\_CHUNK}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Var/Base \\
+\midrule
+1\,000 & \textbf{54.8 ns} & 0.5\,\% & 131.8 ns & 0.1\,\% & $\times$2.41 \\
+10\,000 & \textbf{691.0 ns} & 0.5\,\% & 2.016 \textmu s & 3.2\,\% & $\times$2.92 \\
+100\,000 & \textbf{7.408 \textmu s} & 5.2\,\% & 20.260 \textmu s & 4.8\,\% & $\times$2.73 \\
+1\,000\,000 & \textbf{133.622 \textmu s} & 1.3\,\% & 241.053 \textmu s & 5.2\,\% & $\times$1.80 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_GAMESCENARIO\_CHUNK}}
+El mismo test con \texttt{eachChunk} y un bucle escrito a mano sobre los spans de cada chunk, en lugar de \texttt{each}. La diferencia es el coste de \texttt{each}.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{\texttt{GAMESCENARIO}} & \multicolumn{3}{c}{\texttt{GAMESCENARIO\_CHUNK}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Var/Base \\
+\midrule
+1\,000 & \textbf{122.5 ns} & 0.8\,\% & 240.8 ns & 0.3\,\% & $\times$1.97 \\
+10\,000 & \textbf{1.375 \textmu s} & 0.4\,\% & 3.241 \textmu s & 4.3\,\% & $\times$2.36 \\
+100\,000 & \textbf{20.041 \textmu s} & 1.4\,\% & 35.908 \textmu s & 4.0\,\% & $\times$1.79 \\
+1\,000\,000 & \textbf{398.416 \textmu s} & 1.1\,\% & 585.975 \textmu s & 4.1\,\% & $\times$1.47 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection*{\texttt{BM\_GAMESCENARIO\_SCHEDULE}}
+El mismo frame ejecutado por un \texttt{Schedule}: una llamada virtual por sistema y la aplicación de su command buffer (vacío). La diferencia es el coste del \texttt{Schedule}.
+\begin{table}[H]
+\centering
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{2}{c}{\texttt{GAMESCENARIO}} & \multicolumn{3}{c}{\texttt{GAMESCENARIO\_SCHEDULE}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Entidades & Media & CV & Media & CV & Var/Base \\
+\midrule
+1\,000 & \textbf{122.5 ns} & 0.8\,\% & 127.2 ns & 0.5\,\% & $\times$1.04 \\
+10\,000 & 1.375 \textmu s & 0.4\,\% & \textbf{1.367 \textmu s} & 0.6\,\% & $\times$0.99 \\
+100\,000 & 20.041 \textmu s & 1.4\,\% & \textbf{19.829 \textmu s} & 1.1\,\% & $\times$0.99 \\
+1\,000\,000 & \textbf{398.416 \textmu s} & 1.1\,\% & 403.871 \textmu s & 0.8\,\% & $\times$1.01 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\end{document}

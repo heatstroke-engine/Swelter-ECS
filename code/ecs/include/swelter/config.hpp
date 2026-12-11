@@ -9,6 +9,26 @@
 #include <cstddef>
 #include <bit>
 
+/**
+ * @def SWELTER_RESTRICT
+ * @brief Marks a pointer parameter as the only way to reach its memory inside the function (`__restrict`).
+ *
+ * It is a promise to the compiler: while the function runs, the memory it points to is not read or
+ * written through any other pointer. With it, the compiler knows that writing one column cannot change
+ * another, so it can vectorize loops it would otherwise keep scalar. MSVC needs it: without it, it does
+ * not vectorize a loop that reads one column and writes another (reason 1200 of `/Qvec-report:2`),
+ * because it cannot prove they don't overlap.
+ *
+ * The columns of a chunk never overlap, so the ECS can make this promise inside its own loops.
+ * Breaking it is undefined behavior, and the compiler does not check it.
+ * Empty on compilers that don't support it: the code stays correct, only without the optimization.
+ */
+#if defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
+    #define SWELTER_RESTRICT __restrict
+#else
+    #define SWELTER_RESTRICT
+#endif
+
 namespace Swelter
 {
     constexpr std::size_t bytes_in_kb = 1024;   ///< Number of bytes in a KB.

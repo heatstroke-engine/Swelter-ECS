@@ -76,6 +76,46 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - EnTT v4.0.0 como referencia, con los mismos tests y componentes. Un sistema con caché equivale a un *owning group*, y además se mide con *views*.
   - Comparar arquetipos con 1 hilo frente a EnTT (aporte del diseño) y arquetipos con N hilos frente a 1 hilo (aporte del paralelismo).
 - **Consecuencias:** cada fase nueva ejecuta la misma batería para ver su evolución. Informes con `benchmark_to_latex.ps1` y `compare_benchmarks_to_latex.ps1`.
+- **Implementación en el ECS de arquetipos (2026-12-10, #20):**
+  - **Port de la batería del dummy:** los 19 tests, con los mismos componentes y tags que EnTT (`benchmarks.hpp`).
+    - Un sistema es una struct que guarda su `Query`, construida en su constructor. Construir el sistema es registrarlo, el equivalente a crear el group de EnTT. Los términos de solo lectura son `const`, como en los groups.
+    - El trabajo de una entidad está en un `static step()`, y todas las variantes lo llaman: `update()` con `each`, `updateChunk()` con `eachChunk` y la versión con `Schedule`. Así todas hacen exactamente el mismo trabajo y solo cambia la forma de recorrer.
+    - El mundo va en un `std::optional<World>`, para reconstruirlo en pausa con `emplace()`. Los sistemas que apuntan a él se destruyen antes (`reset()`), porque una query no puede vivir más que su mundo.
+    - `REGISTERSYSTEM` construye el mundo una sola vez: crear una query no cambia el mundo, y reconstruirlo en pausa en cada iteración (~30 ns) hacía que una repetición tardara horas, porque las pausas de Google Benchmark cuestan más que lo que se mide.
+    - Los tests `CACHED` llegan a 1M, igual que en EnTT. Solo el dummy no podía, por su coste O(n²) (H-05).
+  - **Tests nuevos:**
+    - `CREATEWITH3CMPS` y `CREATEWITH5CMPS`: crear la entidad directamente en su arquetipo final, frente a `create` + `emplace` por componente en EnTT.
+    - Variantes solo de Swelter, comparadas con su test base: `_CHUNK` (bucle a mano con `eachChunk`, para medir el coste de `each`) y `GAMESCENARIO_SCHEDULE` (el mismo frame ejecutado por un `Schedule`, para medir su coste).
+  - **Herramientas:**
+    - Presets `bench` (GCC), `bench-msvc` y `bench-clang`, que heredan de `release`, cada uno en su carpeta.
+    - `build_and_run_benchmarks.ps1 -Ecs hsecs|entt -Compiler gcc|msvc|clang`. Carga el entorno de Visual Studio con `vswhere` y `vcvars64` cuando hace falta, y escribe `<fecha>_[compilador_]<ecs>_benchmark.json`.
+    - `bench_main.hpp` guarda el compilador en el contexto del JSON.
+    - Tareas de VS Code para cada combinación.
+  - **Informe (`compare_benchmarks_to_latex.ps1`):**
+    - tres columnas (dummy, Swelter y EnTT), con el dummy opcional;
+    - tabla resumen con las razones Sw/Dummy y Sw/EnTT y gráfico de razones;
+    - un gráfico de barras por test;
+    - tablas detalladas por tamaño;
+    - sección de variantes de Swelter;
+    - el compilador de cada JSON.
+
+    Google Benchmark escribe `NaN` e `Infinity`, que no son JSON válido: se cambian por `null` antes de leerlo.
+  - **Resultados con GCC (1M entidades), Swelter frente al dummy y a EnTT:**
+    - Iteración: `ITERATESINGLECMP` ×0,005 / ×0,05, `ITERATETWOCMPS` ×0,08 / ×0,64, `ITERATETWOCMPSHALF` ×0,05 / ×0,62, `GAMESCENARIO` ×0,04 / ×0,39. La iteración contigua por arquetipos (D-02) es la mayor ganancia.
+    - Registrar un sistema: 29 ns, frente a 4,9 ms en el dummy y 9,3 ms en EnTT. La query guarda arquetipos y no entidades, así que no depende de N (D-08).
+    - Crear con bundles: `CREATE5CMPS` ×0,23 / ×0,30 y `CREATEWITH5CMPS` ×0,20 frente a EnTT: una sola mudanza (D-07).
+    - Destruir con sistemas registrados: `DESTROYENTITIESCACHED` ×0,15 frente a EnTT. Las queries no se tocan.
+    - **Donde pierde:** los cambios estructurales de un componente suelto (`ADDREMOVECMP` ×3,86 / ×3,44, `ERASECMP` ×1,96 / ×2,75) y `GETCMP` (×1,19 frente a EnTT). Mover una fila de arquetipo copia todas sus columnas; en un sparse set solo se toca el pool de ese componente. Es el coste conocido de D-02, que mitigan los bundles (D-07) y los command buffers (D-09).
+    - Variantes: `each` frente a `eachChunk` y `each` frente a `Schedule` quedan en ×0,98–1,03 con GCC. Ninguna de las dos capas cuesta nada.
+  - **Cambios en el ECS durante la #20:** `restrict` en `each` (D-08) y columnas e `in_source` guardados en la arista del bundle (D-07).
+  - **Sin hacer en esta issue (pasa a otra):**
+    - comparar tamaños de chunk de 16, 32 y 64 KB (D-05);
+    - el benchmark de *4K aliasing* (D-05), empezando por la sospecha de abajo: con 1M, MSVC y clang-cl son más lentos que GCC al iterar, también en EnTT, aunque Clang vectoriza como GCC y con 1K va casi a la par;
+    - probar `--benchmark_enable_random_interleaving`;
+    - el A/B de `in_source`;
+    - y averiguar por qué `GAMESCENARIO_SCHEDULE` es un 31 % más lento que `each` solo con MSVC (con GCC y Clang van iguales).
+- **Compiladores (2026-12-09, #20):** las mediciones oficiales se hacen con **GCC**, el mismo compilador que las del dummy. MSVC (preset `bench-msvc`) y Clang (clang-cl, preset `bench-clang`) se miden aparte, y cada uno se compara siempre con EnTT compilado con el mismo compilador: mezclar compiladores en una tabla no es una comparación válida. Con el mismo código (2026-12-10) y frente a EnTT, Swelter gana en 14 de 21 tests con GCC, en 16 con MSVC y en 15 con Clang. Las ventajas grandes (con 1M: `GAMESCENARIO` ×0,39–0,46, `ITERATETWOCMPS` ×0,64–0,72, `CREATE5CMPS` ×0,29–0,31, `CREATEWITH5CMPS` ×0,20–0,22, `DESTROYENTITIESCACHED` ×0,13–0,15) y las desventajas (`ADDREMOVECMP` ×2,1–3,4, `GETCMP` ×1,2–1,4) se repiten con los tres compiladores, así que son del diseño y no de un compilador. Cada JSON guarda su compilador (`AddCustomContext`) y el informe lo muestra.
+- **Variación entre ejecuciones en los tests estructurales (2026-12-09, #20):** dentro de una ejecución el coeficiente de variación es bajo (< 2 %), pero entre dos ejecuciones completas del mismo binario un test estructural puede cambiar hasta ×2. Por ejemplo, GCC `DESTROYENTITIES` con 1M dio 11,5 ms en la ejecución completa y 6,0 ms aislado, con el asm de `World::destroy` idéntico. La hipótesis es que depende del estado que dejan los tests anteriores en el mismo proceso: el `ChunkPool` global, que reutiliza los chunks en orden LIFO, y el heap. Los tests de iteración no se ven afectados. **Consecuencia:** para medir el efecto de un cambio concreto se usa un A/B intercalado (cada test en su propio proceso, alternando las dos versiones), no la diferencia entre dos ejecuciones completas. Queda pendiente probar `--benchmark_enable_random_interleaving` de Google Benchmark para las ejecuciones completas.
 
 ---
 
@@ -134,11 +174,13 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - **Pool global de chunks libres:** un chunk vacío vuelve al pool y lo reutiliza cualquier arquetipo. Al tener todos el mismo tamaño, no hay fragmentación externa.
   - **Peor caso acotado:** desperdicio ≤ número de arquetipos × tamaño de chunk (200 arquetipos × 16 KB ≈ 3,2 MB).
   - **Componentes muy grandes:** capacidad mínima de filas por chunk; si no se alcanza, ese arquetipo usa chunks mayores.
-  - **Tamaño de chunk como parámetro** (`ChunkSize`) para comparar 16, 32 y 64 KB en los benchmarks.
+  - **Tamaño de chunk como parámetro** (`ChunkSize`) para comparar 16, 32 y 64 KB en los benchmarks. Pendiente: no se hizo en la #20 y pasa a una issue propia (D-01).
 - **Consecuencias:**
   - La iteración es un bucle doble (chunks y filas). La query entrega **bloques** (punteros a columnas + número de filas), que es también lo que verá el job system.
   - Borrar una fila mueve la última fila del arquetipo, que puede estar en otro chunk, y obliga a actualizar la ubicación de la entidad movida.
   - Los arquetipos con muy pocas entidades desperdician casi un chunk entero; los multiplican sobre todo los tags que cambian a menudo (D-06).
+  - **El pool y los registros (D-03) son estáticos locales de función**, construidos en el primer uso. Así no hay problema de orden de inicialización y funcionan igual en todos los compiladores: `constinit std::vector` no compila en MSVC Debug, porque el *iterator debugging* reserva memoria en el constructor. Como se destruyen en orden inverso al de construcción, un `World` estático o global creado antes del primer chunk se destruiría después que el pool. Hoy todos los `World` son locales; si hiciera falta, bastaría con que el constructor de `World` tocara el pool.
+  - **Coste en MSVC de los estáticos locales (medido en la #20):** un `static` local con inicialización dinámica es *thread-safe* por el estándar. GCC lo comprueba con un byte de guarda, se inlinea y puede sacar la comprobación del bucle. MSVC, en cambio, lee en cada llamada una variable de TLS (`_Init_thread_epoch`) para comparar la época, y no inlineaba `CmpRegistry::typeId<T>()`. Por eso `getColumn<T>()`, con `typeId` más una búsqueda binaria en los IDs del arquetipo, costaba una llamada y un acceso a TLS por componente y por entidad en `create` y `add`. Se resolvió en D-07, guardando las columnas en la arista del bundle. Lo que queda (`get<T>()`, la comprobación del bitset en `add`) es un coste por llamada, no por componente del bundle.
 - **Layout dentro del chunk:**
   - **Opciones:**
     - **AoS** (filas contiguas): acceder a una entidad toca una línea y mover una fila es copiar un bloque, pero al iterar se carga todo aunque el sistema use pocos componentes (`RenderSystem` aprovecharía 1 de cada 28 bytes en el ejemplo `Entity + CTransform + CPhysics + CRender`).
@@ -149,7 +191,7 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
     - **Alineación:** cada columna empieza alineada a 64 B (línea de caché): sin líneas compartidas entre columnas (evita *false sharing* en la fase 3) y accesos alineados para SIMD. Coste: < 64 B por columna.
     - **Capacidad y desplazamientos** calculados una vez por arquetipo: `N = ChunkSize / suma de tamaños`, reduciendo N si no cabe con el relleno; `off[i] = align_up(off[i-1] + N * size[i-1], 64)`.
     - **Cabecera fuera del chunk:** número de filas, versiones, etc. en un array de descriptores del arquetipo. Los 16 KB son solo datos, y los descriptores juntos permiten saltarse chunks (*change detection*) sin cargar su memoria.
-  - **Riesgo conocido:** *4K aliasing*. Si una columna que se lee y otra que se escribe están separadas por un múltiplo de 4096 B, la CPU frena las lecturas. Medirlo con un benchmark y, si aparece, desplazar las columnas.
+  - **Riesgo conocido:** *4K aliasing*. Si una columna que se lee y otra que se escribe están separadas por un múltiplo de 4096 B, la CPU frena las lecturas. Medirlo con un benchmark y, si aparece, desplazar las columnas. Pendiente, en la misma issue que el tamaño de chunk (D-01).
 
 ### D-06 — Tags: forman parte del arquetipo
 - **Estado / Fase / Fecha:** Aceptada · Fase 2 · 2026-10-21
@@ -221,6 +263,32 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
     - **Riesgo:** con un tipo no asignable, pasar como valor nuevo una referencia al propio componente (`w.add(e, w.get<T>(e))`) lo destruiría antes de copiarlo.
   - **`remove` de componentes que la entidad no tiene:** se ignoran. Si no tiene ninguno, warning en debug y no hay mudanza.
   - **Referencias invalidadas:** `add`, `remove` y `destroy` mueven filas, así que una referencia devuelta por `get` puede dejar de ser válida. Queda documentado en la API; D-09 evita el caso durante la iteración.
+- **Columnas guardadas en la arista del bundle (2026-12-09, #20):**
+  - **Problema:** `create` y `add` buscaban la columna de cada argumento con `getColumn<T>()`, es decir, `CmpRegistry::id<T>()` más una búsqueda binaria en los IDs del destino. Se hacía por componente y por entidad, aunque el resultado es siempre el mismo para un bundle y un origen. Con GCC casi no se nota, porque todo se inlinea. Con MSVC, el asm de `CREATEWITH3CMPS` tenía por entidad tres llamadas a `getColumn` y otra a `BundleRegistry::id`, y cada `getColumn` llamaba a `typeId` con su acceso a TLS (D-05). Por eso los cambios estructurales eran ×1,2–1,9 más lentos con MSVC, y más cuantos más componentes tenía el bundle.
+  - **Opciones:**
+    - **a) Una tabla `ID → columna` por arquetipo** (`MAX_COMPONENTS` entradas): quita la búsqueda binaria en todos los accesos, también en `get`, pero no la llamada a `typeId`, y cuesta 512 B por arquetipo.
+    - **b) Guardar en la arista de bundle la columna de cada argumento:** se calcula una sola vez, al crear la arista, y `create` y `add` ya no buscan nada.
+  - **Decisión: b).** Era el caso medido. `BundleEdge` guarda `columns`, la columna en el destino de cada componente del bundle **en el orden de sus tipos**. Para saber ese orden, `BundleRegistry` guarda ahora, además de los IDs ordenados, los IDs en el orden en que se escribieron (`declaredIds`). Esto encaja con que `<A,B>` y `<B,A>` sean bundles distintos: cada orden tiene su arista y sus columnas.
+  - **Implementación:**
+    - `bundleAddEdge(src, id)` devuelve la arista y la crea la primera vez, con sus columnas. `archetypeWithBundle` pasa a ser `bundleAddEdge(...).target`.
+    - `create` y `add` recorren los argumentos con un contador `k` dentro de una fold expression con el operador coma. Ese operador garantiza el orden de izquierda a derecha, así que `columns[k]` corresponde al k-ésimo argumento. No ocurre lo mismo con los argumentos de una función, que por eso usan `index_sequence` en `eachChunk` (D-08).
+    - `placeEntity(e, dst)` reúne `addRow` y `table.place`; `materializeEntity` (del command buffer) la usa también.
+    - Las aristas de quitar no guardan columnas: `remove` no construye nada.
+    - El `const BundleEdge&` devuelto deja de ser válido si se añade otra arista de bundle al mismo origen. En cambio, `columns.data()` sigue siendo válido, porque mover un `std::vector` conserva su memoria.
+  - **Resultado (1M entidades, A/B intercalado):** las dos versiones son idénticas salvo la búsqueda de columna. Cada test se ejecuta en su propio proceso, alternando versión antigua y nueva, 3 rondas de 3 repeticiones, y se toma la mediana. Tiempo nuevo / antiguo:
+
+    | Test | GCC 16.2 | MSVC 19.52 |
+    |---|---|---|
+    | `CREATEWITH3CMPS` | 0,74 | 0,76 |
+    | `CREATEWITH5CMPS` | 0,62 | 0,62 |
+    | `CREATE3CMPS` (un `add` de 3) | 0,81 | 0,81 |
+    | `CREATE5CMPS` (un `add` de 5) | 0,98 | 0,67 |
+    | `CREATE1CMP` | 0,93 | 0,97 |
+    | `ADDREMOVECMP` | 0,99 | 0,96 |
+    | `CREATEENTITES`, `DESTROYENTITIES`, `ITERATETWOCMPS` (control) | 1,00 | 1,00 |
+
+    Mejora en los dos compiladores, y más cuantos más componentes tiene el bundle, como se esperaba: se ahorra una búsqueda por componente. Los tests de control no cambian.
+  - **Ampliación, `in_source`:** `add` todavía llamaba a `CmpRegistry::id<U>()` y miraba el bitset del origen para decidir si sobrescribir o construir cada componente. Eso también depende solo del origen y del bundle, así que la arista guarda ahora `in_source`: un byte por argumento, 1 si el origen ya tenía ese componente. Es un `std::vector<std::uint8_t>` y no un `std::vector<bool>`, porque este último empaqueta los bits en un proxy y no tiene `data()`. Con esto, `create` y `add` ya no llaman al registro de componentes por cada componente; solo queda `BundleRegistry::id<Ts...>()`, una vez por llamada.
 
 ### D-08 — Queries: caché de arquetipos con actualización incremental
 - **Estado / Fase / Fecha:** Aceptada · Fase 2 · 2026-10-21
@@ -276,6 +344,24 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - **Sin hacer en esta issue:**
     - la prohibición de cambios estructurales durante la iteración va con D-09 (#18); `eachChunk` es el sitio del contador de iteración;
     - el resto de las mejoras futuras.
+- **Vectorización de `each` con MSVC (2026-12-09, #20):**
+  - **Problema:** con GCC, el bucle de `each` sale vectorizado (`addps`, dos entidades de `CTransform` por instrucción) y la cadena `each` → `eachChunk` → lambda se inlinea entera. Con MSVC el bucle era escalar (`addss`), y el informe del vectorizador (`/Qvec-report:2`) daba el motivo **1200**: dependencia entre iteraciones. MSVC no puede demostrar que las columnas de un mismo chunk no se solapan, porque llegan como punteros sueltos.
+  - **Opciones:**
+    - **a) `__restrict` en los punteros del bucle de `each`:** el ECS promete que no se solapan, y es cierto por construcción, porque cada columna ocupa su propio rango del chunk (D-05).
+    - **b) `#pragma loop(ivdep)`:** solo existe en MSVC, y habría que repetirlo con la sintaxis de cada compilador.
+    - **c) Dejarlo así:** GCC es el compilador de referencia de las mediciones (D-01).
+  - **Decisión: a).** Macro `SWELTER_RESTRICT` en `config.hpp` (`__restrict` en MSVC, GCC y Clang; vacía en el resto). `each` ya no hace el bucle dentro de la lambda de `eachChunk`: pasa los `.data()` de los `span` a una función privada, `forEachRow`, cuyos parámetros son `Ts* SWELTER_RESTRICT...`. `restrict` solo tiene efecto en parámetros de función, no en variables locales ni en `span`.
+  - **Contrato:** dentro de `each` no se puede llegar a los componentes que se están recorriendo por otro camino (por ejemplo, `world.get<T>(e)` de una entidad del mismo chunk). Romperlo es comportamiento indefinido. Queda como `@warning` en `each`.
+  - **Resultado (MSVC 19.52, 10 repeticiones):**
+    - `HealthSystem` pasa de 1200 a **vectorizado** (C5001). `GAMESCENARIO` con 1M baja de 445 a 378 µs.
+    - En GCC no cambia nada: todos los tests quedan dentro del ±2 %, como se esperaba, porque ya vectorizaba.
+    - La prueba en contra: `GAMESCENARIO_CHUNK`, cuyo bucle está escrito a mano sobre los `span` y no lleva `restrict`, sigue sin vectorizar (1200) y es ahora **más lento** que `each` con MSVC (441 frente a 378 µs).
+  - **Límite que no depende del ECS:** `PhysicsSystem` sigue escalar en MSVC. El motivo es **1300**, no aliasing:
+    - Su bucle lee y escribe los dos campos de un struct (`x, y, x, y...`). Un `.cpp` de 15 líneas sin nada de Swelter da lo mismo: `struct {float x, y;}` recorrido campo a campo con `__restrict` no se vectoriza (1300, también con `/arch:AVX2`), y la misma memoria recorrida como `float*` sí.
+    - El vectorizador de MSVC no vectoriza accesos intercalados a los campos de un struct; GCC sí.
+    - Por eso `ITERATETWOCMPS` es ×2,4 más lento con MSVC con 1K (255 frente a 107 ns) y solo ×1,6 con 1M: los 16 MB no caben en L2, y entonces manda la memoria y no el cálculo.
+    - No hay arreglo razonable dentro del ECS: los componentes son type-erased y el ECS no conoce sus campos (D-05). El bucle lo escribe el usuario, así que EnTT tiene el mismo problema con MSVC. Medido: EnTT con MSVC es ×1,46–1,61 más lento que con GCC en `ITERATETWOCMPS`. Compilando los dos ECS con MSVC, Swelter sigue ganando en ese test (×0,42 con 1K, ×0,73 con 1M) y en 16 de los 21 tests.
+  - **Confirmación con Clang (clang-cl 22.1.3: optimizador de LLVM con la librería estándar de Microsoft):** según `-Rpass=loop-vectorize`, vectoriza el bucle de `PhysicsSystem` en `each` (ancho 2) y el de `HealthSystem` (ancho 4). Con 1K, `ITERATETWOCMPS` tarda 136 ns, cerca de los 107 de GCC y lejos de los 253 de MSVC. El límite es del vectorizador de MSVC, no de la librería estándar ni del código. Frente a EnTT compilado igual, Swelter gana en 15 de 21 tests.
 
 ### D-09 — Cambios estructurales diferidos: command buffers explícitos
 - **Estado / Fase / Fecha:** Aceptada · Fase 2 · 2026-10-21

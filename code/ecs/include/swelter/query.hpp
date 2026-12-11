@@ -8,6 +8,7 @@
 #include <swelter/registry.hpp>
 #include <swelter/archetype.hpp>
 #include <swelter/world.hpp>
+#include <swelter/config.hpp>
 #include <typetraits.hpp>
 #include <warning.hpp>
 #include <bitset>
@@ -117,6 +118,9 @@ namespace Swelter
              * `const T` terms are passed as `const T&`, and With/Without add no argument.
              * Built on eachChunk, so it updates the cache first and skips empty archetypes.
              *
+             * The loop over the rows of each chunk gets the columns as `SWELTER_RESTRICT` pointers
+             * (see forEachRow), so the compiler can vectorize @p f when it is simple enough.
+             *
              * @code
              * q.each([](Position& p, const Velocity& v) { p.x += v.x; });
              * q.each([](Entity e, Position& p, const Velocity& v) { ... });
@@ -126,27 +130,18 @@ namespace Swelter
              * @note Take the components by reference: a copy would lose the writes.
              * @note If @p f can be called in both ways (e.g. `[](auto&... xs)`), the one with the entity is used.
              * @warning @p f must not make structural changes (create, destroy, add, remove): they move rows and chunks while they are being iterated.
+             * @warning @p f must not reach the components of the iterated entities by any other path than its
+             *          arguments (e.g. `world.get<T>(other)` of an entity of the same archetype, to write it):
+             *          the columns are `SWELTER_RESTRICT`, so it is undefined behavior.
              */
             template<typename F>
             void each(F&& f)
             {
                [&]<typename... Ts>(MP::Typelist<Ts...>) {
-                    if constexpr (std::is_invocable_v<F&, const Entity&, Ts&...>)
+                    if constexpr (std::is_invocable_v<F&, const Entity&, Ts&...> || std::is_invocable_v<F&, Ts&...>)
                     {
                         eachChunk([&](std::span<const Entity> es, auto... spans){
-                            for(std::size_t i {}; i < es.size(); ++i)
-                            {
-                                f(es[i], spans[i]...);
-                            }
-                        });
-                    }
-                    else if constexpr (std::is_invocable_v<F&, Ts&...>)
-                    {
-                        eachChunk([&](std::span<const Entity> es, auto... spans){
-                            for(std::size_t i {}; i < es.size(); ++i)
-                            {
-                                f(spans[i]...);
-                            }
+                            forEachRow(f, es.size(), es.data(), spans.data()...);
                         });
                     }
                     else
@@ -176,6 +171,9 @@ namespace Swelter
              * @endcode
              * @tparam F Function to call.
              * @param f Function to call.
+             * @note The spans don't tell the compiler that the columns never overlap, so a loop that reads one
+             *       and writes another may stay scalar (MSVC does not vectorize it). To get the same code as
+             *       each(), pass their `.data()` to a function whose parameters are `SWELTER_RESTRICT` pointers.
              * @warning @p f must not make structural changes (create, destroy, add, remove): they move rows and chunks while they are being iterated.
              */
             template<typename F>
@@ -264,6 +262,43 @@ namespace Swelter
             #endif
 
         private:
+
+            /**
+             * @brief Calls @p f for each row of one chunk: the loop of each().
+             *
+             * The entities and the columns arrive as `SWELTER_RESTRICT` pointers: the columns of a
+             * chunk never overlap, so the compiler may process several rows at once. With spans,
+             * MSVC can't prove it and keeps the loop scalar. `restrict` only works on function
+             * parameters, which is why this loop lives in its own function.
+             *
+             * Like each(), @p f is called with the entity first if it takes it.
+             *
+             * @tparam F Function to call.
+             * @tparam Ts Type of each column, deduced from the pointers (`const T` for `const T` terms).
+             * @param f Function to call, by reference so it is not copied for every chunk.
+             * @param n Number of rows of the chunk.
+             * @param es Entities of the chunk.
+             * @param cols One column per data term, in the order of the query.
+             * @pre The @p n rows of every pointer are only reached through it while this runs.
+             */
+            template<typename F, typename... Ts>
+            static void forEachRow(F& f, const std::size_t n, const Entity* SWELTER_RESTRICT es, Ts* SWELTER_RESTRICT... cols)
+            {
+                if constexpr (std::is_invocable_v<F&, const Entity&, Ts&...>)
+                {
+                    for(std::size_t i{}; i < n; ++i)
+                    {
+                        f(es[i], cols[i]...);
+                    }
+                }
+                else
+                {
+                    for(std::size_t i{}; i < n; ++i)
+                    {
+                        f(cols[i]...);
+                    }
+                }
+            }
 
             /**
              * @brief An archetype that matches the query, with the columns of its data terms already resolved.
