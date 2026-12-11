@@ -17,7 +17,7 @@
 \definecolor{dummycolor}{RGB}{120,120,120}
 
 \title{Swelter frente al ECS dummy y EnTT\\Comparativa de los benchmarks}
-\date{10/12/2026}
+\date{11/12/2026}
 \author{}
 
 \begin{document}
@@ -30,8 +30,8 @@
   \item Cachés: L1 Data: 48 KiB, L1 Instruction: 32 KiB, L2 Unified: 2 MiB, L3 Unified: 33 MiB.
   \item Google Benchmark v1.10.0, compilado en release. Los ejecutables se compilan en release con las mismas opciones y el runtime de C++ enlazado de forma estática.
   \item ECS dummy: ejecución del 20/10/2026 02:40, 10 repeticiones por test, compilador no registrado.
-  \item Swelter: ejecución del 10/12/2026 00:23, 10 repeticiones por test, compilador GCC 16.2.0.
-  \item EnTT v4.0.0: ejecución del 09/12/2026 01:27, 10 repeticiones por test, compilador GCC 16.2.0.
+  \item Swelter: ejecución del 11/12/2026 20:09, 10 repeticiones por test, compilador GCC 16.2.0.
+  \item EnTT v4.0.0: ejecución del 11/12/2026 20:25, 10 repeticiones por test, compilador GCC 16.2.0.
   \item Todos los tiempos son la media del tiempo real de las repeticiones. El CV es el coeficiente de variación (desviación típica / media).
 \end{itemize}
 
@@ -56,27 +56,27 @@ Comparación con el mayor tamaño medido por Swelter y EnTT. Frente a EnTT, Swel
 \toprule
 Test & Entidades & Dummy & Swelter & EnTT & Sw/Dummy & Sw/EnTT \\
 \midrule
-\texttt{CREATEENTITES} & 1\,000\,000 & 29.153 ms & \textbf{4.635 ms} & 6.080 ms & $\times$0.16 & $\times$0.76 \\
-\texttt{CREATE1CMP} & 1\,000\,000 & 10.413 ms & 9.304 ms & \textbf{5.603 ms} & $\times$0.89 & $\times$1.66 \\
-\texttt{CREATE3CMPS} & 1\,000\,000 & 26.109 ms & \textbf{9.918 ms} & 20.227 ms & $\times$0.38 & $\times$0.49 \\
-\texttt{CREATE5CMPS} & 1\,000\,000 & 46.063 ms & \textbf{10.646 ms} & 35.562 ms & $\times$0.23 & $\times$0.30 \\
-\texttt{ERASEENTITYW1CMP} & 1\,000\,000 & \textbf{6.705 ms} & 7.125 ms & 12.429 ms & $\times$1.06 & $\times$0.57 \\
-\texttt{ERASEENTITYW3CMPS} & 1\,000\,000 & 10.437 ms & \textbf{8.749 ms} & 26.835 ms & $\times$0.84 & $\times$0.33 \\
-\texttt{ERASEENTITYW5CMPS} & 1\,000\,000 & 16.142 ms & \textbf{11.842 ms} & 42.278 ms & $\times$0.73 & $\times$0.28 \\
-\texttt{ERASECMP} & 1\,000\,000 & 5.699 ms & 11.163 ms & \textbf{4.054 ms} & $\times$1.96 & $\times$2.75 \\
-\texttt{ERASECMPS} & 1\,000\,000 & \textbf{6.393 ms} & 13.107 ms & 12.647 ms & $\times$2.05 & $\times$1.04 \\
-\texttt{DESTROYENTITIES} & 1\,000\,000 & \textbf{5.234 ms} & 6.206 ms & 5.770 ms & $\times$1.19 & $\times$1.08 \\
-\texttt{GETCMP} & 1\,000\,000 & 2.878 ms & 2.183 ms & \textbf{1.833 ms} & $\times$0.76 & $\times$1.19 \\
-\texttt{ITERATESINGLECMP} & 1\,000\,000 & 2.534 ms & \textbf{12.751 \textmu s} & 277.328 \textmu s & $\times$5.0e-3 & $\times$0.05 \\
-\texttt{ITERATETWOCMPS} & 1\,000\,000 & 3.364 ms & \textbf{277.895 \textmu s} & 434.546 \textmu s & $\times$0.08 & $\times$0.64 \\
-\texttt{ITERATETWOCMPSHALF} & 1\,000\,000 & 2.553 ms & \textbf{123.173 \textmu s} & 199.109 \textmu s & $\times$0.05 & $\times$0.62 \\
-\texttt{ADDREMOVECMP} & 1\,000\,000 & \textbf{9.827 ms} & 37.927 ms & 11.034 ms & $\times$3.86 & $\times$3.44 \\
-\texttt{ADDREMOVECMPCACHED} & 1\,000\,000 & ---$^{*}$ & 37.316 ms & \textbf{23.538 ms} & --- & $\times$1.59 \\
-\texttt{REGISTERSYSTEM} & 1\,000\,000 & 4.910 ms & \textbf{29.4 ns} & 9.308 ms & $\times$6.0e-6 & $\times$3.2e-6 \\
-\texttt{DESTROYENTITIESCACHED} & 1\,000\,000 & ---$^{*}$ & \textbf{8.909 ms} & 59.227 ms & --- & $\times$0.15 \\
-\texttt{GAMESCENARIO} & 1\,000\,000 & 7.321 ms & \textbf{270.379 \textmu s} & 692.896 \textmu s & $\times$0.04 & $\times$0.39 \\
-\texttt{CREATEWITH3CMPS} & 1\,000\,000 & --- & \textbf{6.184 ms} & 25.770 ms & --- & $\times$0.24 \\
-\texttt{CREATEWITH5CMPS} & 1\,000\,000 & --- & \textbf{7.875 ms} & 40.312 ms & --- & $\times$0.20 \\
+\texttt{CREATEENTITES} & 1\,000\,000 & 29.153 ms & \textbf{5.188 ms} & 5.994 ms & $\times$0.18 & $\times$0.87 \\
+\texttt{CREATE1CMP} & 1\,000\,000 & 10.413 ms & 9.283 ms & \textbf{5.635 ms} & $\times$0.89 & $\times$1.65 \\
+\texttt{CREATE3CMPS} & 1\,000\,000 & 26.109 ms & \textbf{9.776 ms} & 19.609 ms & $\times$0.37 & $\times$0.50 \\
+\texttt{CREATE5CMPS} & 1\,000\,000 & 46.063 ms & \textbf{10.369 ms} & 33.646 ms & $\times$0.23 & $\times$0.31 \\
+\texttt{ERASEENTITYW1CMP} & 1\,000\,000 & \textbf{6.705 ms} & 6.906 ms & 12.428 ms & $\times$1.03 & $\times$0.56 \\
+\texttt{ERASEENTITYW3CMPS} & 1\,000\,000 & 10.437 ms & \textbf{8.434 ms} & 26.786 ms & $\times$0.81 & $\times$0.31 \\
+\texttt{ERASEENTITYW5CMPS} & 1\,000\,000 & 16.142 ms & \textbf{11.834 ms} & 42.902 ms & $\times$0.73 & $\times$0.28 \\
+\texttt{ERASECMP} & 1\,000\,000 & 5.699 ms & 10.922 ms & \textbf{4.045 ms} & $\times$1.92 & $\times$2.70 \\
+\texttt{ERASECMPS} & 1\,000\,000 & \textbf{6.393 ms} & 12.861 ms & 12.435 ms & $\times$2.01 & $\times$1.03 \\
+\texttt{DESTROYENTITIES} & 1\,000\,000 & \textbf{5.234 ms} & 6.205 ms & 5.734 ms & $\times$1.19 & $\times$1.08 \\
+\texttt{GETCMP} & 1\,000\,000 & 2.878 ms & 1.846 ms & \textbf{1.833 ms} & $\times$0.64 & $\times$1.01 \\
+\texttt{ITERATESINGLECMP} & 1\,000\,000 & 2.534 ms & \textbf{13.950 \textmu s} & 276.845 \textmu s & $\times$5.5e-3 & $\times$0.05 \\
+\texttt{ITERATETWOCMPS} & 1\,000\,000 & 3.364 ms & \textbf{301.647 \textmu s} & 450.537 \textmu s & $\times$0.09 & $\times$0.67 \\
+\texttt{ITERATETWOCMPSHALF} & 1\,000\,000 & 2.553 ms & \textbf{135.339 \textmu s} & 203.101 \textmu s & $\times$0.05 & $\times$0.67 \\
+\texttt{ADDREMOVECMP} & 1\,000\,000 & \textbf{9.827 ms} & 37.549 ms & 11.042 ms & $\times$3.82 & $\times$3.40 \\
+\texttt{ADDREMOVECMPCACHED} & 1\,000\,000 & ---$^{*}$ & 37.749 ms & \textbf{23.613 ms} & --- & $\times$1.60 \\
+\texttt{REGISTERSYSTEM} & 1\,000\,000 & 4.910 ms & \textbf{29.7 ns} & 9.080 ms & $\times$6.0e-6 & $\times$3.3e-6 \\
+\texttt{DESTROYENTITIESCACHED} & 1\,000\,000 & ---$^{*}$ & \textbf{8.520 ms} & 59.214 ms & --- & $\times$0.14 \\
+\texttt{GAMESCENARIO} & 1\,000\,000 & 7.321 ms & \textbf{285.530 \textmu s} & 699.905 \textmu s & $\times$0.04 & $\times$0.41 \\
+\texttt{CREATEWITH3CMPS} & 1\,000\,000 & --- & \textbf{6.034 ms} & 25.639 ms & --- & $\times$0.24 \\
+\texttt{CREATEWITH5CMPS} & 1\,000\,000 & --- & \textbf{7.957 ms} & 39.104 ms & --- & $\times$0.20 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -104,47 +104,47 @@ Cada barra es el tiempo de Swelter dividido entre el del dummy (gris) o el de En
   legend style={font=\small, at={(0.98,0.02)}, anchor=south east},
 ]
 \addplot[fill=dummycolor!60, draw=dummycolor] coordinates {
-  (0.158977,0)
-  (0.893538,1)
-  (0.379853,2)
-  (0.23111,3)
-  (1.06253,4)
-  (0.838258,5)
-  (0.733587,6)
-  (1.95874,7)
-  (2.05025,8)
-  (1.18552,9)
-  (0.758635,10)
-  (0.00503115,11)
-  (0.0826117,12)
-  (0.0482525,13)
-  (3.85967,14)
-  (5.98846E-06,16)
-  (0.0369337,18)
+  (0.177949,0)
+  (0.891433,1)
+  (0.374409,2)
+  (0.225102,3)
+  (1.02997,4)
+  (0.808094,5)
+  (0.733093,6)
+  (1.91649,7)
+  (2.01187,8)
+  (1.18536,9)
+  (0.641301,10)
+  (0.00550424,11)
+  (0.0896725,12)
+  (0.0530182,13)
+  (3.82118,14)
+  (6.04725E-06,16)
+  (0.0390032,18)
 };
 \addlegendentry{Sw/Dummy}
 \addplot[fill=enttcolor!60, draw=enttcolor] coordinates {
-  (0.762266,0)
-  (1.66072,1)
-  (0.49032,2)
-  (0.299353,3)
-  (0.573237,4)
-  (0.326025,5)
-  (0.280092,6)
-  (2.75384,7)
-  (1.03634,8)
-  (1.07546,9)
-  (1.19097,10)
-  (0.0459772,11)
-  (0.639507,12)
-  (0.618623,13)
-  (3.43732,14)
-  (1.58533,15)
-  (3.15902E-06,16)
-  (0.15042,17)
-  (0.390216,18)
-  (0.239977,19)
-  (0.195348,20)
+  (0.865524,0)
+  (1.64742,1)
+  (0.49852,2)
+  (0.308179,3)
+  (0.555714,4)
+  (0.314872,5)
+  (0.275833,6)
+  (2.70007,7)
+  (1.03431,8)
+  (1.08201,9)
+  (1.00681,10)
+  (0.0503882,11)
+  (0.669527,12)
+  (0.66636,13)
+  (3.40065,14)
+  (1.59863,15)
+  (3.27039E-06,16)
+  (0.143884,17)
+  (0.407955,18)
+  (0.23534,19)
+  (0.203493,20)
 };
 \addlegendentry{Sw/EnTT}
 \draw[black, thick] (axis cs:1,-1) -- (axis cs:1,21);
@@ -169,12 +169,12 @@ Un gráfico por test, con el mayor tamaño medido por Swelter y EnTT (el mismo q
   ymajorgrids, grid style={gray!25},
 ]
 \nextgroupplot[title={\texttt{CREATEENTITES} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,6.0800654374) [6.080 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,4.6346279464) [4.635 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,5.9937441072) [5.994 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,5.1877321428) [5.188 ms]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,29.1528862455) [29.153 ms]};
 \nextgroupplot[title={\texttt{CREATE1CMP} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,5.6026948409) [5.603 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,9.3044810667) [9.304 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,5.6346208005) [5.635 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,9.2825701107) [9.283 ms]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,10.4130822217) [10.413 ms]};
 \end{groupplot}
 \end{tikzpicture}
@@ -193,12 +193,12 @@ Un gráfico por test, con el mayor tamaño medido por Swelter y EnTT (el mismo q
   ymajorgrids, grid style={gray!25},
 ]
 \nextgroupplot[title={\texttt{CREATE3CMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,20.2270192793) [20.227 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,9.9177064) [9.918 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,19.6091891188) [19.609 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,9.7755732812) [9.776 ms]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,26.1093221401) [26.109 ms]};
 \nextgroupplot[title={\texttt{CREATE5CMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,35.5623200287) [35.562 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,10.6456825333) [10.646 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,33.6458244434) [33.646 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,10.3689466661) [10.369 ms]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,46.0632433346) [46.063 ms]};
 \end{groupplot}
 \end{tikzpicture}
@@ -217,12 +217,12 @@ Un gráfico por test, con el mayor tamaño medido por Swelter y EnTT (el mismo q
   ymajorgrids, grid style={gray!25},
 ]
 \nextgroupplot[title={\texttt{ERASEENTITYW1CMP} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,12.4289142738) [12.429 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,7.1247117778) [7.125 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,12.4279606252) [12.428 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,6.9063916999) [6.906 ms]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,6.7054128859) [6.705 ms]};
 \nextgroupplot[title={\texttt{ERASEENTITYW3CMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,26.8354357253) [26.835 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,8.7490307) [8.749 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,26.7861504017) [26.786 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,8.4341994448) [8.434 ms]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,10.4371548212) [10.437 ms]};
 \end{groupplot}
 \end{tikzpicture}
@@ -241,12 +241,12 @@ Un gráfico por test, con el mayor tamaño medido por Swelter y EnTT (el mismo q
   ymajorgrids, grid style={gray!25},
 ]
 \nextgroupplot[title={\texttt{ERASEENTITYW5CMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,42.2779500046) [42.278 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,11.841710625) [11.842 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,42.9017629423) [42.902 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,11.8337307814) [11.834 ms]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,16.1422035119) [16.142 ms]};
 \nextgroupplot[title={\texttt{ERASECMP} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,4.0537291612) [4.054 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,11.16331375) [11.163 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,4.0452612211) [4.045 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,10.9224881249) [10.922 ms]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,5.6992277102) [5.699 ms]};
 \end{groupplot}
 \end{tikzpicture}
@@ -265,12 +265,12 @@ Un gráfico por test, con el mayor tamaño medido por Swelter y EnTT (el mismo q
   ymajorgrids, grid style={gray!25},
 ]
 \nextgroupplot[title={\texttt{ERASECMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,12.6469771544) [12.647 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,13.1065534) [13.107 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,12.4346178123) [12.435 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,12.8612082002) [12.861 ms]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,6.3926485571) [6.393 ms]};
 \nextgroupplot[title={\texttt{DESTROYENTITIES} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,5.7701531141) [5.770 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,6.2055782222) [6.206 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,5.7344727682) [5.734 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,6.2047749107) [6.205 ms]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,5.2344896395) [5.234 ms]};
 \end{groupplot}
 \end{tikzpicture}
@@ -289,12 +289,12 @@ Un gráfico por test, con el mayor tamaño medido por Swelter y EnTT (el mismo q
   ymajorgrids, grid style={gray!25},
 ]
 \nextgroupplot[title={\texttt{GETCMP} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,1.8331226542) [1.833 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,2.1831899687) [2.183 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,1.8330381573) [1.833 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,1.8455282574) [1.846 ms]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,2.8777889015) [2.878 ms]};
 \nextgroupplot[title={\texttt{ITERATESINGLECMP} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,0.2773278103) [277.328 \textmu s]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,0.0127507451) [12.751 \textmu s]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,0.2768448333) [276.845 \textmu s]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,0.0139497135) [13.950 \textmu s]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,2.5343597857) [2.534 ms]};
 \end{groupplot}
 \end{tikzpicture}
@@ -313,12 +313,12 @@ Un gráfico por test, con el mayor tamaño medido por Swelter y EnTT (el mismo q
   ymajorgrids, grid style={gray!25},
 ]
 \nextgroupplot[title={\texttt{ITERATETWOCMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,0.4345462718) [434.546 \textmu s]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,0.27789546) [277.895 \textmu s]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,0.4505373722) [450.537 \textmu s]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,0.3016470908) [301.647 \textmu s]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,3.3638754928) [3.364 ms]};
 \nextgroupplot[title={\texttt{ITERATETWOCMPSHALF} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,0.1991087906) [199.109 \textmu s]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,0.1231733018) [123.173 \textmu s]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,0.2031014219) [203.101 \textmu s]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,0.1353385677) [135.339 \textmu s]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,2.5526797993) [2.553 ms]};
 \end{groupplot}
 \end{tikzpicture}
@@ -337,12 +337,12 @@ Un gráfico por test, con el mayor tamaño medido por Swelter y EnTT (el mismo q
   ymajorgrids, grid style={gray!25},
 ]
 \nextgroupplot[title={\texttt{ADDREMOVECMP} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,11.0339551553) [11.034 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,37.927251579) [37.927 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,11.0417123436) [11.042 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,37.5490289476) [37.549 ms]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,9.8265494665) [9.827 ms]};
 \nextgroupplot[title={\texttt{ADDREMOVECMPCACHED} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,23.5384964318) [23.538 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,37.3163963158) [37.316 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,23.6132356668) [23.613 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,37.7488083331) [37.749 ms]};
 \node[font=\tiny, anchor=south] at (axis cs:Dummy,0) {sin dato};
 \end{groupplot}
 \end{tikzpicture}
@@ -361,12 +361,12 @@ Un gráfico por test, con el mayor tamaño medido por Swelter y EnTT (el mismo q
   ymajorgrids, grid style={gray!25},
 ]
 \nextgroupplot[title={\texttt{REGISTERSYSTEM} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,9.3082600019) [9.308 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,0.000029405) [29.4 ns]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,9.07953253) [9.080 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,0.0000296937) [29.7 ns]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,4.9102738537) [4.910 ms]};
 \nextgroupplot[title={\texttt{DESTROYENTITIESCACHED} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,59.2273363463) [59.227 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,8.908985) [8.909 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,59.2143890935) [59.214 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,8.5199775555) [8.520 ms]};
 \node[font=\tiny, anchor=south] at (axis cs:Dummy,0) {sin dato};
 \end{groupplot}
 \end{tikzpicture}
@@ -385,12 +385,12 @@ Un gráfico por test, con el mayor tamaño medido por Swelter y EnTT (el mismo q
   ymajorgrids, grid style={gray!25},
 ]
 \nextgroupplot[title={\texttt{GAMESCENARIO} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,0.6928959018) [692.896 \textmu s]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,0.2703793933) [270.379 \textmu s]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,0.6999049554) [699.905 \textmu s]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,0.2855300121) [285.530 \textmu s]};
 \addplot[fill=dummycolor!70, draw=dummycolor] coordinates {(Dummy,7.3206767857) [7.321 ms]};
 \nextgroupplot[title={\texttt{CREATEWITH3CMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,25.7702599961) [25.770 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,6.1842722321) [6.184 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,25.6386814281) [25.639 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,6.0338166962) [6.034 ms]};
 \node[font=\tiny, anchor=south] at (axis cs:Dummy,0) {sin dato};
 \end{groupplot}
 \end{tikzpicture}
@@ -409,8 +409,8 @@ Un gráfico por test, con el mayor tamaño medido por Swelter y EnTT (el mismo q
   ymajorgrids, grid style={gray!25},
 ]
 \nextgroupplot[title={\texttt{CREATEWITH5CMPS} (1\,000\,000 entidades)}, ylabel={Tiempo (ms)}]
-\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,40.3121487529) [40.312 ms]};
-\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,7.8749034444) [7.875 ms]};
+\addplot[fill=enttcolor!70, draw=enttcolor] coordinates {(EnTT,39.1042178947) [39.104 ms]};
+\addplot[fill=swcolor!70, draw=swcolor] coordinates {(Swelter,7.9574522215) [7.957 ms]};
 \node[font=\tiny, anchor=south] at (axis cs:Dummy,0) {sin dato};
 \end{groupplot}
 \end{tikzpicture}
@@ -430,10 +430,10 @@ Crear N entidades vacías en un mundo vacío. La construcción del mundo no se m
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & \textbf{3.920 \textmu s} & 4.8\,\% & $\times$1.10 & 4.293 \textmu s & 0.8\,\% & 5.501 \textmu s & 0.3\,\% & $\times$0.78 \\
-10\,000 & 84.622 \textmu s & 6.7\,\% & $\times$0.49 & \textbf{41.237 \textmu s} & 0.9\,\% & 54.385 \textmu s & 0.5\,\% & $\times$0.76 \\
-100\,000 & 2.896 ms & 2.9\,\% & $\times$0.17 & \textbf{482.922 \textmu s} & 21.5\,\% & 526.748 \textmu s & 3.2\,\% & $\times$0.92 \\
-1\,000\,000 & 29.153 ms & 3.3\,\% & $\times$0.16 & \textbf{4.635 ms} & 1.0\,\% & 6.080 ms & 1.7\,\% & $\times$0.76 \\
+1\,000 & \textbf{3.920 \textmu s} & 4.8\,\% & $\times$1.13 & 4.434 \textmu s & 0.6\,\% & 5.662 \textmu s & 0.8\,\% & $\times$0.78 \\
+10\,000 & 84.622 \textmu s & 6.7\,\% & $\times$0.52 & \textbf{43.590 \textmu s} & 0.3\,\% & 53.230 \textmu s & 0.6\,\% & $\times$0.82 \\
+100\,000 & 2.896 ms & 2.9\,\% & $\times$0.17 & \textbf{501.547 \textmu s} & 18.4\,\% & 528.593 \textmu s & 1.6\,\% & $\times$0.95 \\
+1\,000\,000 & 29.153 ms & 3.3\,\% & $\times$0.18 & \textbf{5.188 ms} & 3.5\,\% & 5.994 ms & 2.4\,\% & $\times$0.87 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -451,10 +451,10 @@ Añadir 1 componente (\texttt{CPhysics}) a N entidades vacías.
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & \textbf{2.451 \textmu s} & 1.1\,\% & $\times$3.74 & 9.170 \textmu s & 0.6\,\% & 5.398 \textmu s & 0.4\,\% & $\times$1.70 \\
-10\,000 & \textbf{37.050 \textmu s} & 0.7\,\% & $\times$2.40 & 88.758 \textmu s & 0.3\,\% & 46.856 \textmu s & 0.2\,\% & $\times$1.89 \\
-100\,000 & 889.147 \textmu s & 0.9\,\% & $\times$1.01 & 902.103 \textmu s & 1.0\,\% & \textbf{471.092 \textmu s} & 0.6\,\% & $\times$1.91 \\
-1\,000\,000 & 10.413 ms & 1.2\,\% & $\times$0.89 & 9.304 ms & 1.9\,\% & \textbf{5.603 ms} & 1.2\,\% & $\times$1.66 \\
+1\,000 & \textbf{2.451 \textmu s} & 1.1\,\% & $\times$3.86 & 9.459 \textmu s & 0.2\,\% & 5.292 \textmu s & 0.2\,\% & $\times$1.79 \\
+10\,000 & \textbf{37.050 \textmu s} & 0.7\,\% & $\times$2.49 & 92.367 \textmu s & 0.2\,\% & 47.106 \textmu s & 0.3\,\% & $\times$1.96 \\
+100\,000 & 889.147 \textmu s & 0.9\,\% & $\times$1.04 & 923.938 \textmu s & 0.2\,\% & \textbf{476.280 \textmu s} & 0.6\,\% & $\times$1.94 \\
+1\,000\,000 & 10.413 ms & 1.2\,\% & $\times$0.89 & 9.283 ms & 0.3\,\% & \textbf{5.635 ms} & 1.3\,\% & $\times$1.65 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -472,10 +472,10 @@ Añadir 3 componentes (\texttt{CPhysics}, \texttt{CRender}, \texttt{CTransform})
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & \textbf{8.581 \textmu s} & 0.4\,\% & $\times$1.15 & 9.891 \textmu s & 0.6\,\% & 17.059 \textmu s & 0.2\,\% & $\times$0.58 \\
-10\,000 & 124.595 \textmu s & 0.6\,\% & $\times$0.78 & \textbf{96.909 \textmu s} & 1.4\,\% & 158.432 \textmu s & 0.3\,\% & $\times$0.61 \\
-100\,000 & 2.405 ms & 1.3\,\% & $\times$0.40 & \textbf{965.178 \textmu s} & 1.5\,\% & 1.620 ms & 0.8\,\% & $\times$0.60 \\
-1\,000\,000 & 26.109 ms & 1.7\,\% & $\times$0.38 & \textbf{9.918 ms} & 1.4\,\% & 20.227 ms & 2.7\,\% & $\times$0.49 \\
+1\,000 & \textbf{8.581 \textmu s} & 0.4\,\% & $\times$1.16 & 9.955 \textmu s & 0.3\,\% & 17.254 \textmu s & 0.2\,\% & $\times$0.58 \\
+10\,000 & 124.595 \textmu s & 0.6\,\% & $\times$0.79 & \textbf{98.888 \textmu s} & 0.2\,\% & 161.902 \textmu s & 0.2\,\% & $\times$0.61 \\
+100\,000 & 2.405 ms & 1.3\,\% & $\times$0.40 & \textbf{962.484 \textmu s} & 0.1\,\% & 1.643 ms & 0.4\,\% & $\times$0.59 \\
+1\,000\,000 & 26.109 ms & 1.7\,\% & $\times$0.37 & \textbf{9.776 ms} & 0.3\,\% & 19.609 ms & 3.2\,\% & $\times$0.50 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -493,10 +493,10 @@ Añadir 5 componentes (\texttt{CPhysics}, \texttt{CRender}, \texttt{CTransform},
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & 14.853 \textmu s & 2.3\,\% & $\times$0.72 & \textbf{10.638 \textmu s} & 0.6\,\% & 29.896 \textmu s & 0.3\,\% & $\times$0.36 \\
-10\,000 & 219.519 \textmu s & 0.5\,\% & $\times$0.47 & \textbf{103.021 \textmu s} & 1.5\,\% & 281.975 \textmu s & 0.4\,\% & $\times$0.37 \\
-100\,000 & 3.480 ms & 1.2\,\% & $\times$0.30 & \textbf{1.038 ms} & 1.6\,\% & 2.880 ms & 0.8\,\% & $\times$0.36 \\
-1\,000\,000 & 46.063 ms & 2.4\,\% & $\times$0.23 & \textbf{10.646 ms} & 2.6\,\% & 35.562 ms & 3.8\,\% & $\times$0.30 \\
+1\,000 & 14.853 \textmu s & 2.3\,\% & $\times$0.72 & \textbf{10.756 \textmu s} & 0.1\,\% & 29.602 \textmu s & 0.1\,\% & $\times$0.36 \\
+10\,000 & 219.519 \textmu s & 0.5\,\% & $\times$0.46 & \textbf{101.362 \textmu s} & 0.1\,\% & 279.260 \textmu s & 0.3\,\% & $\times$0.36 \\
+100\,000 & 3.480 ms & 1.2\,\% & $\times$0.29 & \textbf{1.022 ms} & 0.1\,\% & 2.863 ms & 0.3\,\% & $\times$0.36 \\
+1\,000\,000 & 46.063 ms & 2.4\,\% & $\times$0.23 & \textbf{10.369 ms} & 0.5\,\% & 33.646 ms & 2.1\,\% & $\times$0.31 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -514,10 +514,10 @@ Destruir N entidades con 1 componente. Sin sistemas registrados.
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & \textbf{5.221 \textmu s} & 1.9\,\% & $\times$1.29 & 6.733 \textmu s & 0.3\,\% & 12.827 \textmu s & 0.2\,\% & $\times$0.52 \\
-10\,000 & \textbf{52.618 \textmu s} & 0.6\,\% & $\times$1.33 & 69.989 \textmu s & 2.5\,\% & 122.132 \textmu s & 0.4\,\% & $\times$0.57 \\
-100\,000 & \textbf{554.307 \textmu s} & 0.8\,\% & $\times$1.20 & 663.683 \textmu s & 0.9\,\% & 1.256 ms & 0.4\,\% & $\times$0.53 \\
-1\,000\,000 & \textbf{6.705 ms} & 2.5\,\% & $\times$1.06 & 7.125 ms & 2.5\,\% & 12.429 ms & 0.9\,\% & $\times$0.57 \\
+1\,000 & \textbf{5.221 \textmu s} & 1.9\,\% & $\times$1.31 & 6.837 \textmu s & 0.2\,\% & 12.049 \textmu s & 0.2\,\% & $\times$0.57 \\
+10\,000 & \textbf{52.618 \textmu s} & 0.6\,\% & $\times$1.29 & 68.030 \textmu s & 0.2\,\% & 121.930 \textmu s & 0.6\,\% & $\times$0.56 \\
+100\,000 & \textbf{554.307 \textmu s} & 0.8\,\% & $\times$1.21 & 669.045 \textmu s & 0.3\,\% & 1.229 ms & 0.2\,\% & $\times$0.54 \\
+1\,000\,000 & \textbf{6.705 ms} & 2.5\,\% & $\times$1.03 & 6.906 ms & 0.5\,\% & 12.428 ms & 0.4\,\% & $\times$0.56 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -535,10 +535,10 @@ Destruir N entidades con 3 componentes. Sin sistemas registrados.
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & \textbf{8.209 \textmu s} & 3.1\,\% & $\times$1.02 & 8.362 \textmu s & 0.6\,\% & 25.456 \textmu s & 0.6\,\% & $\times$0.33 \\
-10\,000 & 84.705 \textmu s & 3.0\,\% & $\times$0.98 & \textbf{82.749 \textmu s} & 0.8\,\% & 262.207 \textmu s & 0.9\,\% & $\times$0.32 \\
-100\,000 & 881.679 \textmu s & 2.1\,\% & $\times$0.93 & \textbf{820.576 \textmu s} & 1.4\,\% & 2.723 ms & 1.3\,\% & $\times$0.30 \\
-1\,000\,000 & 10.437 ms & 2.3\,\% & $\times$0.84 & \textbf{8.749 ms} & 0.8\,\% & 26.835 ms & 0.5\,\% & $\times$0.33 \\
+1\,000 & \textbf{8.209 \textmu s} & 3.1\,\% & $\times$1.02 & 8.387 \textmu s & 0.4\,\% & 26.312 \textmu s & 0.3\,\% & $\times$0.32 \\
+10\,000 & 84.705 \textmu s & 3.0\,\% & $\times$0.98 & \textbf{83.176 \textmu s} & 0.2\,\% & 261.992 \textmu s & 0.4\,\% & $\times$0.32 \\
+100\,000 & 881.679 \textmu s & 2.1\,\% & $\times$0.93 & \textbf{822.920 \textmu s} & 0.2\,\% & 2.599 ms & 0.2\,\% & $\times$0.32 \\
+1\,000\,000 & 10.437 ms & 2.3\,\% & $\times$0.81 & \textbf{8.434 ms} & 0.3\,\% & 26.786 ms & 0.6\,\% & $\times$0.31 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -556,10 +556,10 @@ Destruir N entidades con 5 componentes. Sin sistemas registrados.
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & 11.590 \textmu s & 2.1\,\% & $\times$0.98 & \textbf{11.321 \textmu s} & 0.4\,\% & 40.005 \textmu s & 0.6\,\% & $\times$0.28 \\
-10\,000 & 123.765 \textmu s & 3.6\,\% & $\times$0.87 & \textbf{107.933 \textmu s} & 0.2\,\% & 398.345 \textmu s & 0.7\,\% & $\times$0.27 \\
-100\,000 & 1.244 ms & 3.9\,\% & $\times$0.87 & \textbf{1.080 ms} & 0.4\,\% & 4.069 ms & 0.8\,\% & $\times$0.27 \\
-1\,000\,000 & 16.142 ms & 1.8\,\% & $\times$0.73 & \textbf{11.842 ms} & 1.5\,\% & 42.278 ms & 1.4\,\% & $\times$0.28 \\
+1\,000 & 11.590 \textmu s & 2.1\,\% & $\times$0.98 & \textbf{11.390 \textmu s} & 0.2\,\% & 39.747 \textmu s & 0.3\,\% & $\times$0.29 \\
+10\,000 & 123.765 \textmu s & 3.6\,\% & $\times$0.88 & \textbf{109.486 \textmu s} & 0.2\,\% & 403.017 \textmu s & 0.3\,\% & $\times$0.27 \\
+100\,000 & 1.244 ms & 3.9\,\% & $\times$0.88 & \textbf{1.095 ms} & 0.4\,\% & 4.183 ms & 1.6\,\% & $\times$0.26 \\
+1\,000\,000 & 16.142 ms & 1.8\,\% & $\times$0.73 & \textbf{11.834 ms} & 0.6\,\% & 42.902 ms & 1.3\,\% & $\times$0.28 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -577,10 +577,10 @@ Quitar 1 componente (\texttt{CPhysics}) a N entidades. Sin sistemas registrados.
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & 4.585 \textmu s & 0.6\,\% & $\times$2.38 & 10.928 \textmu s & 0.7\,\% & \textbf{4.369 \textmu s} & 1.4\,\% & $\times$2.50 \\
-10\,000 & 45.154 \textmu s & 1.3\,\% & $\times$2.34 & 105.711 \textmu s & 0.6\,\% & \textbf{40.491 \textmu s} & 0.9\,\% & $\times$2.61 \\
-100\,000 & 485.358 \textmu s & 0.7\,\% & $\times$2.20 & 1.070 ms & 1.1\,\% & \textbf{400.175 \textmu s} & 1.1\,\% & $\times$2.67 \\
-1\,000\,000 & 5.699 ms & 2.6\,\% & $\times$1.96 & 11.163 ms & 2.0\,\% & \textbf{4.054 ms} & 0.7\,\% & $\times$2.75 \\
+1\,000 & 4.585 \textmu s & 0.6\,\% & $\times$2.36 & 10.804 \textmu s & 0.3\,\% & \textbf{4.087 \textmu s} & 0.4\,\% & $\times$2.64 \\
+10\,000 & 45.154 \textmu s & 1.3\,\% & $\times$2.41 & 108.630 \textmu s & 0.6\,\% & \textbf{40.087 \textmu s} & 0.5\,\% & $\times$2.71 \\
+100\,000 & 485.358 \textmu s & 0.7\,\% & $\times$2.21 & 1.074 ms & 0.1\,\% & \textbf{401.372 \textmu s} & 0.4\,\% & $\times$2.68 \\
+1\,000\,000 & 5.699 ms & 2.6\,\% & $\times$1.92 & 10.922 ms & 0.7\,\% & \textbf{4.045 ms} & 0.3\,\% & $\times$2.70 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -598,10 +598,10 @@ Quitar 2 componentes (\texttt{CPhysics}, \texttt{CTransform}) a N entidades. Sin
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & \textbf{5.002 \textmu s} & 3.2\,\% & $\times$2.58 & 12.897 \textmu s & 0.8\,\% & 12.715 \textmu s & 0.4\,\% & $\times$1.01 \\
-10\,000 & \textbf{48.833 \textmu s} & 1.9\,\% & $\times$2.58 & 126.076 \textmu s & 1.1\,\% & 122.060 \textmu s & 0.7\,\% & $\times$1.03 \\
-100\,000 & \textbf{535.968 \textmu s} & 0.9\,\% & $\times$2.35 & 1.260 ms & 0.3\,\% & 1.227 ms & 0.4\,\% & $\times$1.03 \\
-1\,000\,000 & \textbf{6.393 ms} & 2.0\,\% & $\times$2.05 & 13.107 ms & 2.1\,\% & 12.647 ms & 1.0\,\% & $\times$1.04 \\
+1\,000 & \textbf{5.002 \textmu s} & 3.2\,\% & $\times$2.58 & 12.914 \textmu s & 0.4\,\% & 13.174 \textmu s & 0.3\,\% & $\times$0.98 \\
+10\,000 & \textbf{48.833 \textmu s} & 1.9\,\% & $\times$2.58 & 125.966 \textmu s & 0.2\,\% & 122.200 \textmu s & 0.4\,\% & $\times$1.03 \\
+100\,000 & \textbf{535.968 \textmu s} & 0.9\,\% & $\times$2.35 & 1.261 ms & 0.3\,\% & 1.226 ms & 1.3\,\% & $\times$1.03 \\
+1\,000\,000 & \textbf{6.393 ms} & 2.0\,\% & $\times$2.01 & 12.861 ms & 0.3\,\% & 12.435 ms & 0.4\,\% & $\times$1.03 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -619,10 +619,10 @@ Destruir N entidades vacías. Sin sistemas registrados.
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & \textbf{3.291 \textmu s} & 1.2\,\% & $\times$1.80 & 5.921 \textmu s & 0.3\,\% & 6.472 \textmu s & 0.3\,\% & $\times$0.91 \\
-10\,000 & \textbf{32.251 \textmu s} & 0.7\,\% & $\times$1.85 & 59.547 \textmu s & 0.4\,\% & 56.888 \textmu s & 0.9\,\% & $\times$1.05 \\
-100\,000 & \textbf{371.269 \textmu s} & 0.8\,\% & $\times$1.58 & 587.804 \textmu s & 0.6\,\% & 567.226 \textmu s & 1.6\,\% & $\times$1.04 \\
-1\,000\,000 & \textbf{5.234 ms} & 1.6\,\% & $\times$1.19 & 6.206 ms & 1.4\,\% & 5.770 ms & 0.6\,\% & $\times$1.08 \\
+1\,000 & \textbf{3.291 \textmu s} & 1.2\,\% & $\times$1.74 & 5.732 \textmu s & 0.7\,\% & 5.957 \textmu s & 0.5\,\% & $\times$0.96 \\
+10\,000 & \textbf{32.251 \textmu s} & 0.7\,\% & $\times$1.84 & 59.496 \textmu s & 0.3\,\% & 56.952 \textmu s & 0.2\,\% & $\times$1.04 \\
+100\,000 & \textbf{371.269 \textmu s} & 0.8\,\% & $\times$1.63 & 606.162 \textmu s & 1.5\,\% & 563.576 \textmu s & 0.3\,\% & $\times$1.08 \\
+1\,000\,000 & \textbf{5.234 ms} & 1.6\,\% & $\times$1.19 & 6.205 ms & 1.2\,\% & 5.734 ms & 0.2\,\% & $\times$1.08 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -640,10 +640,10 @@ Acceder y escribir \texttt{CPhysics} de N entidades por su identificador, en ord
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & \textbf{931.2 ns} & 76.2\,\% & $\times$1.70 & 1.582 \textmu s & 0.3\,\% & 1.876 \textmu s & 6.0\,\% & $\times$0.84 \\
-10\,000 & \textbf{6.156 \textmu s} & 3.0\,\% & $\times$2.82 & 17.338 \textmu s & 2.4\,\% & 18.120 \textmu s & 2.5\,\% & $\times$0.96 \\
-100\,000 & \textbf{99.880 \textmu s} & 1.9\,\% & $\times$1.86 & 185.519 \textmu s & 2.3\,\% & 182.108 \textmu s & 0.7\,\% & $\times$1.02 \\
-1\,000\,000 & 2.878 ms & 2.4\,\% & $\times$0.76 & 2.183 ms & 2.5\,\% & \textbf{1.833 ms} & 1.1\,\% & $\times$1.19 \\
+1\,000 & \textbf{931.2 ns} & 76.2\,\% & $\times$1.82 & 1.694 \textmu s & 0.6\,\% & 1.755 \textmu s & 9.2\,\% & $\times$0.97 \\
+10\,000 & \textbf{6.156 \textmu s} & 3.0\,\% & $\times$2.85 & 17.546 \textmu s & 0.3\,\% & 17.988 \textmu s & 1.4\,\% & $\times$0.98 \\
+100\,000 & \textbf{99.880 \textmu s} & 1.9\,\% & $\times$1.76 & 176.044 \textmu s & 1.0\,\% & 181.922 \textmu s & 0.5\,\% & $\times$0.97 \\
+1\,000\,000 & 2.878 ms & 2.4\,\% & $\times$0.64 & 1.846 ms & 0.3\,\% & \textbf{1.833 ms} & 1.1\,\% & $\times$1.01 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -661,10 +661,10 @@ Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}\cmidrule(lr){10-12}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT & Media & CV & Sw/view \\
 \midrule
-1\,000 & 603.2 ns & 8.6\,\% & $\times$0.01 & \textbf{7.5 ns} & 0.8\,\% & 285.9 ns & 0.3\,\% & $\times$0.03 & 282.3 ns & 0.4\,\% & $\times$0.03 \\
-10\,000 & 6.503 \textmu s & 5.6\,\% & $\times$6.2e-3 & \textbf{40.5 ns} & 9.2\,\% & 2.771 \textmu s & 1.7\,\% & $\times$0.01 & 2.796 \textmu s & 2.0\,\% & $\times$0.01 \\
-100\,000 & 88.549 \textmu s & 1.9\,\% & $\times$0.01 & \textbf{1.225 \textmu s} & 0.7\,\% & 27.608 \textmu s & 0.8\,\% & $\times$0.04 & 27.326 \textmu s & 0.5\,\% & $\times$0.04 \\
-1\,000\,000 & 2.534 ms & 1.5\,\% & $\times$5.0e-3 & \textbf{12.751 \textmu s} & 0.3\,\% & 277.328 \textmu s & 0.5\,\% & $\times$0.05 & 274.558 \textmu s & 0.5\,\% & $\times$0.05 \\
+1\,000 & 603.2 ns & 8.6\,\% & $\times$0.01 & \textbf{7.4 ns} & 1.1\,\% & 296.9 ns & 11.6\,\% & $\times$0.02 & 295.7 ns & 11.7\,\% & $\times$0.03 \\
+10\,000 & 6.503 \textmu s & 5.6\,\% & $\times$5.8e-3 & \textbf{37.6 ns} & 0.3\,\% & 2.759 \textmu s & 0.2\,\% & $\times$0.01 & 2.758 \textmu s & 0.2\,\% & $\times$0.01 \\
+100\,000 & 88.549 \textmu s & 1.9\,\% & $\times$0.01 & \textbf{1.227 \textmu s} & 0.6\,\% & 27.630 \textmu s & 0.4\,\% & $\times$0.04 & 27.665 \textmu s & 0.7\,\% & $\times$0.04 \\
+1\,000\,000 & 2.534 ms & 1.5\,\% & $\times$5.5e-3 & \textbf{13.950 \textmu s} & 0.3\,\% & 276.845 \textmu s & 0.1\,\% & $\times$0.05 & 276.905 \textmu s & 0.3\,\% & $\times$0.05 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -682,10 +682,10 @@ Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT & Media & 
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}\cmidrule(lr){10-12}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT & Media & CV & Sw/view \\
 \midrule
-1\,000 & 1.049 \textmu s & 3.4\,\% & $\times$0.10 & \textbf{107.1 ns} & 0.5\,\% & 378.9 ns & 0.2\,\% & $\times$0.28 & 1.562 \textmu s & 0.4\,\% & $\times$0.07 \\
-10\,000 & 10.058 \textmu s & 1.9\,\% & $\times$0.13 & \textbf{1.350 \textmu s} & 0.3\,\% & 3.801 \textmu s & 1.1\,\% & $\times$0.36 & 16.098 \textmu s & 1.9\,\% & $\times$0.08 \\
-100\,000 & 129.298 \textmu s & 7.1\,\% & $\times$0.11 & \textbf{14.454 \textmu s} & 0.5\,\% & 37.952 \textmu s & 0.9\,\% & $\times$0.38 & 167.210 \textmu s & 2.4\,\% & $\times$0.09 \\
-1\,000\,000 & 3.364 ms & 7.2\,\% & $\times$0.08 & \textbf{277.895 \textmu s} & 0.7\,\% & 434.546 \textmu s & 2.4\,\% & $\times$0.64 & 1.685 ms & 3.6\,\% & $\times$0.16 \\
+1\,000 & 1.049 \textmu s & 3.4\,\% & $\times$0.10 & \textbf{108.8 ns} & 0.3\,\% & 407.4 ns & 7.8\,\% & $\times$0.27 & 1.613 \textmu s & 3.5\,\% & $\times$0.07 \\
+10\,000 & 10.058 \textmu s & 1.9\,\% & $\times$0.14 & \textbf{1.360 \textmu s} & 0.2\,\% & 3.773 \textmu s & 1.4\,\% & $\times$0.36 & 16.051 \textmu s & 0.8\,\% & $\times$0.08 \\
+100\,000 & 129.298 \textmu s & 7.1\,\% & $\times$0.12 & \textbf{15.618 \textmu s} & 0.6\,\% & 37.902 \textmu s & 0.5\,\% & $\times$0.41 & 161.969 \textmu s & 0.4\,\% & $\times$0.10 \\
+1\,000\,000 & 3.364 ms & 7.2\,\% & $\times$0.09 & \textbf{301.647 \textmu s} & 0.9\,\% & 450.537 \textmu s & 2.2\,\% & $\times$0.67 & 1.658 ms & 0.3\,\% & $\times$0.18 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -703,10 +703,10 @@ Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT & Media & 
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}\cmidrule(lr){10-12}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT & Media & CV & Sw/view \\
 \midrule
-1\,000 & 578.7 ns & 4.9\,\% & $\times$0.09 & \textbf{54.3 ns} & 0.9\,\% & 192.0 ns & 0.4\,\% & $\times$0.28 & 737.3 ns & 0.8\,\% & $\times$0.07 \\
-10\,000 & 6.081 \textmu s & 4.0\,\% & $\times$0.11 & \textbf{685.4 ns} & 0.5\,\% & 1.878 \textmu s & 1.4\,\% & $\times$0.36 & 7.560 \textmu s & 2.0\,\% & $\times$0.09 \\
-100\,000 & 92.003 \textmu s & 3.3\,\% & $\times$0.07 & \textbf{6.785 \textmu s} & 0.4\,\% & 18.515 \textmu s & 0.7\,\% & $\times$0.37 & 77.886 \textmu s & 3.0\,\% & $\times$0.09 \\
-1\,000\,000 & 2.553 ms & 5.1\,\% & $\times$0.05 & \textbf{123.173 \textmu s} & 0.7\,\% & 199.109 \textmu s & 0.9\,\% & $\times$0.62 & 852.735 \textmu s & 3.2\,\% & $\times$0.14 \\
+1\,000 & 578.7 ns & 4.9\,\% & $\times$0.09 & \textbf{54.8 ns} & 0.2\,\% & 194.1 ns & 0.2\,\% & $\times$0.28 & 755.3 ns & 2.7\,\% & $\times$0.07 \\
+10\,000 & 6.081 \textmu s & 4.0\,\% & $\times$0.11 & \textbf{690.4 ns} & 0.2\,\% & 1.960 \textmu s & 2.3\,\% & $\times$0.35 & 7.555 \textmu s & 0.5\,\% & $\times$0.09 \\
+100\,000 & 92.003 \textmu s & 3.3\,\% & $\times$0.07 & \textbf{6.843 \textmu s} & 0.3\,\% & 18.821 \textmu s & 0.5\,\% & $\times$0.36 & 75.960 \textmu s & 0.4\,\% & $\times$0.09 \\
+1\,000\,000 & 2.553 ms & 5.1\,\% & $\times$0.05 & \textbf{135.339 \textmu s} & 7.1\,\% & 203.101 \textmu s & 0.7\,\% & $\times$0.67 & 786.419 \textmu s & 0.3\,\% & $\times$0.17 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -724,10 +724,10 @@ Añadir y quitar \texttt{CHealth} a N entidades con sistemas registrados, sin qu
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & \textbf{5.326 \textmu s} & 1.5\,\% & $\times$6.66 & 35.493 \textmu s & 1.7\,\% & 10.850 \textmu s & 2.7\,\% & $\times$3.27 \\
-10\,000 & \textbf{55.070 \textmu s} & 5.1\,\% & $\times$6.45 & 355.323 \textmu s & 0.7\,\% & 109.900 \textmu s & 0.6\,\% & $\times$3.23 \\
-100\,000 & \textbf{553.645 \textmu s} & 6.8\,\% & $\times$6.47 & 3.580 ms & 1.3\,\% & 1.106 ms & 1.1\,\% & $\times$3.24 \\
-1\,000\,000 & \textbf{9.827 ms} & 6.1\,\% & $\times$3.86 & 37.927 ms & 1.6\,\% & 11.034 ms & 0.7\,\% & $\times$3.44 \\
+1\,000 & \textbf{5.326 \textmu s} & 1.5\,\% & $\times$6.78 & 36.090 \textmu s & 1.4\,\% & 10.945 \textmu s & 3.1\,\% & $\times$3.30 \\
+10\,000 & \textbf{55.070 \textmu s} & 5.1\,\% & $\times$6.51 & 358.493 \textmu s & 0.5\,\% & 109.856 \textmu s & 0.5\,\% & $\times$3.26 \\
+100\,000 & \textbf{553.645 \textmu s} & 6.8\,\% & $\times$6.55 & 3.626 ms & 1.5\,\% & 1.103 ms & 0.3\,\% & $\times$3.29 \\
+1\,000\,000 & \textbf{9.827 ms} & 6.1\,\% & $\times$3.82 & 37.549 ms & 0.6\,\% & 11.042 ms & 0.3\,\% & $\times$3.40 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -745,10 +745,10 @@ Añadir y quitar \texttt{CHealth} a N entidades: cada una entra y sale de la cac
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & 108.008 \textmu s & 0.4\,\% & $\times$0.33 & 35.345 \textmu s & 0.8\,\% & \textbf{23.652 \textmu s} & 3.2\,\% & $\times$1.49 \\
-10\,000 & 10.793 ms & 0.6\,\% & $\times$0.03 & 360.090 \textmu s & 0.5\,\% & \textbf{237.176 \textmu s} & 0.9\,\% & $\times$1.52 \\
-100\,000 & 1.143 s & 4.7\,\% & $\times$3.1e-3 & 3.599 ms & 0.8\,\% & \textbf{2.347 ms} & 0.5\,\% & $\times$1.53 \\
-1\,000\,000 & --- & --- & --- & 37.316 ms & 0.8\,\% & \textbf{23.538 ms} & 0.4\,\% & $\times$1.59 \\
+1\,000 & 108.008 \textmu s & 0.4\,\% & $\times$0.33 & 35.670 \textmu s & 1.7\,\% & \textbf{24.288 \textmu s} & 2.7\,\% & $\times$1.47 \\
+10\,000 & 10.793 ms & 0.6\,\% & $\times$0.03 & 360.489 \textmu s & 0.7\,\% & \textbf{236.851 \textmu s} & 0.4\,\% & $\times$1.52 \\
+100\,000 & 1.143 s & 4.7\,\% & $\times$3.2e-3 & 3.613 ms & 0.3\,\% & \textbf{2.361 ms} & 0.3\,\% & $\times$1.53 \\
+1\,000\,000 & --- & --- & --- & 37.749 ms & 0.4\,\% & \textbf{23.613 ms} & 0.1\,\% & $\times$1.60 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -766,10 +766,10 @@ Registrar \texttt{PhysicsSystem} con N entidades ya creadas que cumplen su firma
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & 1.400 \textmu s & 1.3\,\% & $\times$0.02 & \textbf{29.3 ns} & 0.3\,\% & 8.602 \textmu s & 1.3\,\% & $\times$3.4e-3 \\
-10\,000 & 12.222 \textmu s & 4.0\,\% & $\times$2.4e-3 & \textbf{29.4 ns} & 0.3\,\% & 82.962 \textmu s & 0.9\,\% & $\times$3.5e-4 \\
-100\,000 & 330.981 \textmu s & 0.7\,\% & $\times$8.9e-5 & \textbf{29.3 ns} & 0.4\,\% & 851.625 \textmu s & 2.5\,\% & $\times$3.4e-5 \\
-1\,000\,000 & 4.910 ms & 1.5\,\% & $\times$6.0e-6 & \textbf{29.4 ns} & 0.4\,\% & 9.308 ms & 4.0\,\% & $\times$3.2e-6 \\
+1\,000 & 1.400 \textmu s & 1.3\,\% & $\times$0.02 & \textbf{29.8 ns} & 0.2\,\% & 8.649 \textmu s & 0.3\,\% & $\times$3.4e-3 \\
+10\,000 & 12.222 \textmu s & 4.0\,\% & $\times$2.4e-3 & \textbf{29.7 ns} & 0.3\,\% & 86.156 \textmu s & 6.2\,\% & $\times$3.5e-4 \\
+100\,000 & 330.981 \textmu s & 0.7\,\% & $\times$9.0e-5 & \textbf{29.7 ns} & 0.3\,\% & 879.174 \textmu s & 8.2\,\% & $\times$3.4e-5 \\
+1\,000\,000 & 4.910 ms & 1.5\,\% & $\times$6.0e-6 & \textbf{29.7 ns} & 0.3\,\% & 9.080 ms & 2.1\,\% & $\times$3.3e-6 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -787,10 +787,10 @@ Destruir N entidades que están en las cachés del dummy y en los groups de EnTT
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & 220.159 \textmu s & 0.4\,\% & $\times$0.04 & \textbf{8.529 \textmu s} & 0.6\,\% & 56.026 \textmu s & 0.3\,\% & $\times$0.15 \\
-10\,000 & 23.306 ms & 1.9\,\% & $\times$3.6e-3 & \textbf{82.847 \textmu s} & 0.9\,\% & 551.577 \textmu s & 0.5\,\% & $\times$0.15 \\
-100\,000 & 2.237 s & 3.2\,\% & $\times$3.7e-4 & \textbf{830.293 \textmu s} & 0.4\,\% & 6.341 ms & 0.8\,\% & $\times$0.13 \\
-1\,000\,000 & --- & --- & --- & \textbf{8.909 ms} & 2.7\,\% & 59.227 ms & 1.7\,\% & $\times$0.15 \\
+1\,000 & 220.159 \textmu s & 0.4\,\% & $\times$0.04 & \textbf{8.647 \textmu s} & 0.5\,\% & 56.722 \textmu s & 0.1\,\% & $\times$0.15 \\
+10\,000 & 23.306 ms & 1.9\,\% & $\times$3.6e-3 & \textbf{82.877 \textmu s} & 0.4\,\% & 561.989 \textmu s & 0.3\,\% & $\times$0.15 \\
+100\,000 & 2.237 s & 3.2\,\% & $\times$3.7e-4 & \textbf{833.153 \textmu s} & 0.3\,\% & 5.663 ms & 0.4\,\% & $\times$0.15 \\
+1\,000\,000 & --- & --- & --- & \textbf{8.520 ms} & 0.7\,\% & 59.214 ms & 1.9\,\% & $\times$0.14 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -808,10 +808,10 @@ Un frame con \texttt{PhysicsSystem}, \texttt{HealthSystem} y \texttt{RenderSyste
 \cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(lr){7-9}\cmidrule(lr){10-12}
 Entidades & Media & CV & Sw/Dummy & Media & CV & Media & CV & Sw/EnTT & Media & CV & Sw/view \\
 \midrule
-1\,000 & 1.543 \textmu s & 6.0\,\% & $\times$0.08 & \textbf{119.5 ns} & 0.8\,\% & 686.7 ns & 0.8\,\% & $\times$0.17 & 1.894 \textmu s & 0.5\,\% & $\times$0.06 \\
-10\,000 & 16.359 \textmu s & 1.2\,\% & $\times$0.09 & \textbf{1.396 \textmu s} & 0.5\,\% & 6.746 \textmu s & 0.8\,\% & $\times$0.21 & 19.416 \textmu s & 0.8\,\% & $\times$0.07 \\
-100\,000 & 265.592 \textmu s & 2.4\,\% & $\times$0.05 & \textbf{14.446 \textmu s} & 1.2\,\% & 67.113 \textmu s & 1.1\,\% & $\times$0.22 & 199.514 \textmu s & 1.5\,\% & $\times$0.07 \\
-1\,000\,000 & 7.321 ms & 1.5\,\% & $\times$0.04 & \textbf{270.379 \textmu s} & 0.8\,\% & 692.896 \textmu s & 0.8\,\% & $\times$0.39 & 2.012 ms & 0.6\,\% & $\times$0.13 \\
+1\,000 & 1.543 \textmu s & 6.0\,\% & $\times$0.08 & \textbf{120.6 ns} & 0.5\,\% & 715.1 ns & 4.1\,\% & $\times$0.17 & 1.981 \textmu s & 4.3\,\% & $\times$0.06 \\
+10\,000 & 16.359 \textmu s & 1.2\,\% & $\times$0.09 & \textbf{1.405 \textmu s} & 0.5\,\% & 6.768 \textmu s & 0.6\,\% & $\times$0.21 & 19.025 \textmu s & 0.5\,\% & $\times$0.07 \\
+100\,000 & 265.592 \textmu s & 2.4\,\% & $\times$0.05 & \textbf{14.421 \textmu s} & 1.7\,\% & 67.220 \textmu s & 0.3\,\% & $\times$0.21 & 191.660 \textmu s & 0.1\,\% & $\times$0.08 \\
+1\,000\,000 & 7.321 ms & 1.5\,\% & $\times$0.04 & \textbf{285.530 \textmu s} & 1.2\,\% & 699.905 \textmu s & 0.2\,\% & $\times$0.41 & 1.981 ms & 0.1\,\% & $\times$0.14 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -829,10 +829,10 @@ Crear N entidades con 3 componentes (\texttt{CPhysics}, \texttt{CRender}, \textt
 \cmidrule(lr){2-3}\cmidrule(lr){4-6}
 Entidades & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & \textbf{5.638 \textmu s} & 0.5\,\% & 23.179 \textmu s & 0.3\,\% & $\times$0.24 \\
-10\,000 & \textbf{54.166 \textmu s} & 0.4\,\% & 216.093 \textmu s & 0.7\,\% & $\times$0.25 \\
-100\,000 & \textbf{550.079 \textmu s} & 0.4\,\% & 2.170 ms & 0.6\,\% & $\times$0.25 \\
-1\,000\,000 & \textbf{6.184 ms} & 0.7\,\% & 25.770 ms & 1.2\,\% & $\times$0.24 \\
+1\,000 & \textbf{6.230 \textmu s} & 0.2\,\% & 23.123 \textmu s & 0.2\,\% & $\times$0.27 \\
+10\,000 & \textbf{55.741 \textmu s} & 0.1\,\% & 217.452 \textmu s & 0.5\,\% & $\times$0.26 \\
+100\,000 & \textbf{559.053 \textmu s} & 0.2\,\% & 2.176 ms & 0.3\,\% & $\times$0.26 \\
+1\,000\,000 & \textbf{6.034 ms} & 0.2\,\% & 25.639 ms & 1.0\,\% & $\times$0.24 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -850,10 +850,10 @@ Igual que \texttt{CREATEWITH3CMPS} con 5 componentes (añade \texttt{CGeneric<0>
 \cmidrule(lr){2-3}\cmidrule(lr){4-6}
 Entidades & Media & CV & Media & CV & Sw/EnTT \\
 \midrule
-1\,000 & \textbf{7.091 \textmu s} & 0.7\,\% & 35.019 \textmu s & 0.6\,\% & $\times$0.20 \\
-10\,000 & \textbf{69.424 \textmu s} & 0.3\,\% & 328.448 \textmu s & 0.7\,\% & $\times$0.21 \\
-100\,000 & \textbf{704.066 \textmu s} & 0.7\,\% & 3.337 ms & 0.5\,\% & $\times$0.21 \\
-1\,000\,000 & \textbf{7.875 ms} & 1.3\,\% & 40.312 ms & 1.4\,\% & $\times$0.20 \\
+1\,000 & \textbf{7.517 \textmu s} & 0.2\,\% & 35.231 \textmu s & 0.1\,\% & $\times$0.21 \\
+10\,000 & \textbf{71.938 \textmu s} & 0.5\,\% & 327.358 \textmu s & 0.1\,\% & $\times$0.22 \\
+100\,000 & \textbf{720.589 \textmu s} & 0.6\,\% & 3.319 ms & 0.2\,\% & $\times$0.22 \\
+1\,000\,000 & \textbf{7.957 ms} & 1.1\,\% & 39.104 ms & 0.4\,\% & $\times$0.20 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -874,10 +874,10 @@ El mismo test con \texttt{eachChunk} y un bucle escrito a mano sobre los spans d
 \cmidrule(lr){2-3}\cmidrule(lr){4-6}
 Entidades & Media & CV & Media & CV & Var/Base \\
 \midrule
-1\,000 & 7.5 ns & 0.8\,\% & \textbf{7.1 ns} & 0.3\,\% & $\times$0.95 \\
-10\,000 & 40.5 ns & 9.2\,\% & \textbf{38.8 ns} & 7.2\,\% & $\times$0.96 \\
-100\,000 & 1.225 \textmu s & 0.7\,\% & \textbf{1.177 \textmu s} & 2.3\,\% & $\times$0.96 \\
-1\,000\,000 & 12.751 \textmu s & 0.3\,\% & \textbf{12.692 \textmu s} & 0.6\,\% & $\times$1.00 \\
+1\,000 & 7.4 ns & 1.1\,\% & \textbf{7.4 ns} & 6.5\,\% & $\times$1.00 \\
+10\,000 & \textbf{37.6 ns} & 0.3\,\% & 40.9 ns & 4.3\,\% & $\times$1.09 \\
+100\,000 & \textbf{1.227 \textmu s} & 0.6\,\% & 1.235 \textmu s & 1.4\,\% & $\times$1.01 \\
+1\,000\,000 & 13.950 \textmu s & 0.3\,\% & \textbf{13.731 \textmu s} & 0.2\,\% & $\times$0.98 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -895,10 +895,10 @@ El mismo test con \texttt{eachChunk} y un bucle escrito a mano sobre los spans d
 \cmidrule(lr){2-3}\cmidrule(lr){4-6}
 Entidades & Media & CV & Media & CV & Var/Base \\
 \midrule
-1\,000 & \textbf{107.1 ns} & 0.5\,\% & 107.6 ns & 0.6\,\% & $\times$1.01 \\
-10\,000 & \textbf{1.350 \textmu s} & 0.3\,\% & 1.354 \textmu s & 0.7\,\% & $\times$1.00 \\
-100\,000 & \textbf{14.454 \textmu s} & 0.5\,\% & 15.268 \textmu s & 0.7\,\% & $\times$1.06 \\
-1\,000\,000 & \textbf{277.895 \textmu s} & 0.7\,\% & 279.867 \textmu s & 0.6\,\% & $\times$1.01 \\
+1\,000 & 108.8 ns & 0.3\,\% & \textbf{108.6 ns} & 0.2\,\% & $\times$1.00 \\
+10\,000 & \textbf{1.360 \textmu s} & 0.2\,\% & 1.363 \textmu s & 0.2\,\% & $\times$1.00 \\
+100\,000 & \textbf{15.618 \textmu s} & 0.6\,\% & 15.872 \textmu s & 0.7\,\% & $\times$1.02 \\
+1\,000\,000 & 301.647 \textmu s & 0.9\,\% & \textbf{293.800 \textmu s} & 0.2\,\% & $\times$0.97 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -916,10 +916,10 @@ El mismo test con \texttt{eachChunk} y un bucle escrito a mano sobre los spans d
 \cmidrule(lr){2-3}\cmidrule(lr){4-6}
 Entidades & Media & CV & Media & CV & Var/Base \\
 \midrule
-1\,000 & \textbf{54.3 ns} & 0.9\,\% & 54.3 ns & 0.3\,\% & $\times$1.00 \\
-10\,000 & \textbf{685.4 ns} & 0.5\,\% & 686.3 ns & 0.6\,\% & $\times$1.00 \\
-100\,000 & \textbf{6.785 \textmu s} & 0.4\,\% & 6.833 \textmu s & 0.8\,\% & $\times$1.01 \\
-1\,000\,000 & \textbf{123.173 \textmu s} & 0.7\,\% & 123.791 \textmu s & 1.0\,\% & $\times$1.01 \\
+1\,000 & 54.8 ns & 0.2\,\% & \textbf{54.7 ns} & 0.3\,\% & $\times$1.00 \\
+10\,000 & 690.4 ns & 0.2\,\% & \textbf{688.9 ns} & 0.3\,\% & $\times$1.00 \\
+100\,000 & 6.843 \textmu s & 0.3\,\% & \textbf{6.842 \textmu s} & 0.2\,\% & $\times$1.00 \\
+1\,000\,000 & 135.339 \textmu s & 7.1\,\% & \textbf{130.856 \textmu s} & 2.0\,\% & $\times$0.97 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -937,10 +937,10 @@ El mismo test con \texttt{eachChunk} y un bucle escrito a mano sobre los spans d
 \cmidrule(lr){2-3}\cmidrule(lr){4-6}
 Entidades & Media & CV & Media & CV & Var/Base \\
 \midrule
-1\,000 & 119.5 ns & 0.8\,\% & \textbf{119.3 ns} & 0.4\,\% & $\times$1.00 \\
-10\,000 & 1.396 \textmu s & 0.5\,\% & \textbf{1.388 \textmu s} & 0.3\,\% & $\times$0.99 \\
-100\,000 & 14.446 \textmu s & 1.2\,\% & \textbf{13.771 \textmu s} & 0.7\,\% & $\times$0.95 \\
-1\,000\,000 & 270.379 \textmu s & 0.8\,\% & \textbf{270.191 \textmu s} & 0.7\,\% & $\times$1.00 \\
+1\,000 & \textbf{120.6 ns} & 0.5\,\% & 120.7 ns & 0.2\,\% & $\times$1.00 \\
+10\,000 & 1.405 \textmu s & 0.5\,\% & \textbf{1.396 \textmu s} & 0.4\,\% & $\times$0.99 \\
+100\,000 & 14.421 \textmu s & 1.7\,\% & \textbf{14.340 \textmu s} & 1.1\,\% & $\times$0.99 \\
+1\,000\,000 & 285.530 \textmu s & 1.2\,\% & \textbf{283.412 \textmu s} & 1.5\,\% & $\times$0.99 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -958,10 +958,10 @@ El mismo frame ejecutado por un \texttt{Schedule}: una llamada virtual por siste
 \cmidrule(lr){2-3}\cmidrule(lr){4-6}
 Entidades & Media & CV & Media & CV & Var/Base \\
 \midrule
-1\,000 & \textbf{119.5 ns} & 0.8\,\% & 125.4 ns & 1.5\,\% & $\times$1.05 \\
-10\,000 & 1.396 \textmu s & 0.5\,\% & \textbf{1.390 \textmu s} & 0.2\,\% & $\times$1.00 \\
-100\,000 & \textbf{14.446 \textmu s} & 1.2\,\% & 14.503 \textmu s & 1.6\,\% & $\times$1.00 \\
-1\,000\,000 & 270.379 \textmu s & 0.8\,\% & \textbf{268.421 \textmu s} & 1.2\,\% & $\times$0.99 \\
+1\,000 & \textbf{120.6 ns} & 0.5\,\% & 126.3 ns & 0.4\,\% & $\times$1.05 \\
+10\,000 & \textbf{1.405 \textmu s} & 0.5\,\% & 1.409 \textmu s & 0.4\,\% & $\times$1.00 \\
+100\,000 & \textbf{14.421 \textmu s} & 1.7\,\% & 14.801 \textmu s & 1.0\,\% & $\times$1.03 \\
+1\,000\,000 & 285.530 \textmu s & 1.2\,\% & \textbf{282.636 \textmu s} & 1.5\,\% & $\times$0.99 \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}

@@ -29,13 +29,32 @@
     #define SWELTER_RESTRICT
 #endif
 
+/**
+ * @def SWELTER_CHUNK_KB
+ * @brief Size of a chunk in KB (16 by default), chosen at compile time.
+ *
+ * Define it before including Swelter, or from the build (`-DSWELTER_CHUNK_KB=32`, or
+ * `target_compile_definitions` in CMake), to build the ECS with another chunk size. The benchmarks
+ * use it to compare 16, 32 and 64 KB with the same code (`hsecs_benchmarks`, `hsecs_benchmarks_32`
+ * and `hsecs_benchmarks_64`).
+ *
+ * It must be a power of 2 (checked at compile time). Every translation unit of a program must see
+ * the same value: the ChunkPool is shared, so mixing sizes would break the One Definition Rule.
+ * It also sets the size of the blocks of the CommandArena, which uses CHUNK_SIZE.
+ * @see CHUNK_SIZE
+ */
+#ifndef SWELTER_CHUNK_KB
+    #define SWELTER_CHUNK_KB 16
+#endif
+
 namespace Swelter
 {
     constexpr std::size_t bytes_in_kb = 1024;   ///< Number of bytes in a KB.
-    constexpr std::size_t number_of_kb = 16;    ///< Size of a chunk, in KB.
+    constexpr std::size_t number_of_kb = SWELTER_CHUNK_KB;    ///< Size of a chunk, in KB (see SWELTER_CHUNK_KB).
+    compileTimeAssertion(std::has_single_bit(number_of_kb), "SWELTER_CHUNK_KB must be a power of 2");
 
     /**
-     * @brief Size in bytes of every chunk (16 KB by default).
+     * @brief Size in bytes of every chunk (16 KB by default, see SWELTER_CHUNK_KB).
      *
      * All the chunks have the same size, so the pool never fragments.
      */

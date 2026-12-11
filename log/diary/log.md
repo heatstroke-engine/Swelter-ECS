@@ -4,6 +4,47 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 
 ---
 
+## 2026-12-11 (#31)
+
+**Fase:** Fase 2 - ECS de arquetipos (análisis de benchmarks)
+
+**Tiempo invertido:** ~? horas (a completar)
+
+### Qué he hecho hoy
+- Tamaño de chunk configurable en compilación con `SWELTER_CHUNK_KB` (16 por defecto, potencia de 2 comprobada con `compileTimeAssertion`) y un ejecutable de benchmarks por tamaño (`hsecs_benchmarks`, `_32`, `_64`) con un `foreach` en CMake.
+- `scripts/ab_benchmarks.ps1`: A/B intercalado entre N ejecutables, con cada test en su propio proceso, la mediana de repeticiones y de rondas, y un CSV con cada ronda.
+- Medidos los tres tamaños de chunk (5 rondas × 3 repeticiones, GCC). Con 1K solo cambia al cruzar un chunk; con 1M los chunks grandes iteran entre un 4 y un 7 % más rápido; los tests estructurales no notan el tamaño.
+- Descubierto que el CPU híbrido (8 P-cores y 12 E-cores) metía ruido en todas las mediciones. Afinidad a la CPU 2 en los dos scripts (`-Affinity 0x4`).
+- Repetidas con afinidad las seis ejecuciones completas (GCC, MSVC y Clang; Swelter y EnTT) y regenerados los tres informes. Borradas las ejecuciones sin afinidad.
+- D-01 (afinidad y cifras definitivas) y D-05 (tamaño de chunk medido) actualizadas.
+- Issue #31 (sub-issue de la #21) con los resultados y los informes, y PR #32.
+
+### Decisiones de diseño
+- Se mantiene el chunk de 16 KB: la ganancia de los grandes es pequeña y solo con 1M, y a cambio desperdician memoria en arquetipos pequeños, dan menos granularidad al job system de la fase 3 y caben peor en L1. Se volverá a medir con el job system (D-10).
+- Todos los benchmarks se fijan a un P-core, la CPU lógica 2 (la 0 recibe más interrupciones). Solo se fija la ejecución; la compilación usa todos los núcleos. La máscara se guarda en el contexto del JSON.
+- Las cifras definitivas de la fase 2 son las de las ejecuciones con afinidad.
+
+### Problemas / bloqueos
+- CMake: `foreach(x IN lista)` no es válido (es `IN LISTS` o la lista expandida) y `target_compile_definitions` necesita `PRIVATE`.
+- El primer A/B salió bimodal (`GAMESCENARIO` con 1M entre ~270 y ~430 µs con el mismo ejecutable): era Windows moviendo el proceso entre P-cores y E-cores. Hubo que repetirlo con afinidad.
+- Con `$ErrorActionPreference = "Stop"`, PowerShell trataba como error la cabecera que el benchmark escribe por stderr.
+- Con 1M sigue habiendo algo de variación incluso en un P-core: la L3 y la memoria se comparten con el resto de la máquina.
+
+### Aprendizajes
+- En un CPU híbrido el mismo test tarda entre ×1,7 y ×2 más en un E-core. Sin fijar la afinidad, medir es medir también al planificador de Windows.
+- El cv dentro de una ejecución puede ser bajo y aun así la ejecución entera estar desplazada: la ejecución de Clang sin afinidad tenía un cv de ~1 % y, fijada, `ITERATETWOCMPS` con 1M bajó a ×0,61.
+- En Windows un proceso hijo hereda la afinidad del padre, así que basta con fijar el script.
+- Antes de culpar a un compilador o a una plataforma hay que descartar el ruido de la máquina: la supuesta lentitud de MSVC y Clang con 1M era de los E-cores.
+- Un parámetro elegido en compilación tiene que ser el mismo en todo el programa (ODR); por eso cada tamaño de chunk es un ejecutable distinto.
+- En un juego en PC no se fija la afinidad: el hardware del jugador es desconocido. Lo que importa es un job system con trabajos pequeños y robo de trabajo, que se adapta a núcleos de distinta velocidad.
+
+### Próximos pasos
+- Diseñar los singletons antes de la fase 3: almacén aparte en el `World` con una arena de direcciones estables, y sistemas que los declaren en su firma con `const` para lectura (para que D-10 vea los conflictos).
+- Pendientes de benchmarks: el *4K aliasing*, el A/B de `in_source`, `--benchmark_enable_random_interleaving`, por qué `GAMESCENARIO_SCHEDULE` es un 27–31 % más lento con MSVC y por qué las variantes `_CHUNK` son ×1,4–1,9 más lentas con Clang.
+- Fase 3: job system (D-10).
+
+---
+
 ## 2026-12-09 – 2026-12-11 (#20)
 
 **Fase:** Fase 2 - ECS de arquetipos (benchmarks)
