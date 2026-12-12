@@ -5,7 +5,7 @@
  * @brief Compile-time configuration constants of the Swelter ECS.
  */
 
-#include <warning.hpp>
+#include <swelter/assert.hpp>
 #include <cstddef>
 #include <bit>
 
@@ -51,7 +51,7 @@ namespace Swelter
 {
     constexpr std::size_t bytes_in_kb = 1024;   ///< Number of bytes in a KB.
     constexpr std::size_t number_of_kb = SWELTER_CHUNK_KB;    ///< Size of a chunk, in KB (see SWELTER_CHUNK_KB).
-    compileTimeAssertion(std::has_single_bit(number_of_kb), "SWELTER_CHUNK_KB must be a power of 2");
+    static_assert(std::has_single_bit(number_of_kb), "SWELTER_CHUNK_KB must be a power of 2");
 
     /**
      * @brief Size in bytes of every chunk (16 KB by default, see SWELTER_CHUNK_KB).
@@ -100,7 +100,7 @@ namespace Swelter
      * @see EntityTable
      */
     constexpr std::size_t ENTITY_PAGE_SIZE = 1024;
-    compileTimeAssertion(std::has_single_bit(ENTITY_PAGE_SIZE));
+    static_assert(std::has_single_bit(ENTITY_PAGE_SIZE));
 
     /**
      * @brief Page of an entity index: `index >> PAGE_SHIFT` (log2 of ENTITY_PAGE_SIZE).

@@ -10,7 +10,7 @@
 #include <swelter/archetype.hpp>
 #include <swelter/registry.hpp>
 #include <swelter/world.hpp>
-#include <warning.hpp>
+#include <swelter/assert.hpp>
 #include <memory>
 #include <cstring>
 #include <vector>
@@ -105,8 +105,8 @@ namespace Swelter
              */
             void* allocate(const std::size_t size, const std::size_t align)
             {
-                debugAssertion(std::has_single_bit(align) && align <= BLOCK_ALIGN);
-                debugAssertion(size > 0 && size <= BLOCK_SIZE);
+                SWELTER_ASSERT(std::has_single_bit(align) && align <= BLOCK_ALIGN);
+                SWELTER_ASSERT(size > 0 && size <= BLOCK_SIZE);
 
                 if(blocks.empty())
                 {
@@ -144,7 +144,7 @@ namespace Swelter
                 current = offset = 0;
             }
 
-            #ifdef HS_DEBUG_MODE
+            #if SWELTER_DEBUG
                 /**
                  * @brief Test only: number of blocks allocated so far.
                  *
@@ -263,7 +263,7 @@ namespace Swelter
             {
                 if (!commands.empty())
                 {
-                    debugWarning("CommandBuffer overwritten with pending commands");
+                    SWELTER_WARN("CommandBuffer overwritten with pending commands");
                     discard();
                 }
 
@@ -289,7 +289,7 @@ namespace Swelter
         {
             if (!commands.empty())
             {
-                debugWarning("CommandBuffer destroyed with pending commands");
+                SWELTER_WARN("CommandBuffer destroyed with pending commands");
             }
             discard();
         }
@@ -344,7 +344,7 @@ namespace Swelter
          * @return Reserved entity handle, usable in subsequent commands of this buffer.
          */
         template<typename... Ts>
-            requires((Component<std::remove_cvref_t<Ts>> && ...) && MP::is_unique_v<std::remove_cvref_t<Ts>...>)
+            requires((Component<std::remove_cvref_t<Ts>> && ...) && detail::is_unique_v<std::remove_cvref_t<Ts>...>)
         Entity create(Ts&& ...values)
         {
             Entity entity = world->reserveEntity(); // The entity will be created in the world when the command buffer is applied.
@@ -392,7 +392,7 @@ namespace Swelter
          * @param values Component values to add or overwrite.
          */
         template<typename... Ts>
-            requires((Component<std::remove_cvref_t<Ts>> && ...) && MP::is_unique_v<std::remove_cvref_t<Ts>...> && sizeof...(Ts) > 0)
+            requires((Component<std::remove_cvref_t<Ts>> && ...) && detail::is_unique_v<std::remove_cvref_t<Ts>...> && sizeof...(Ts) > 0)
         void add(const Entity entity, Ts&& ...values)
         {
             Command& cmd = commands.emplace_back();
@@ -422,7 +422,7 @@ namespace Swelter
          * @param entity Target entity.
          */
         template<typename... Ts>
-            requires((Component<std::remove_cvref_t<Ts>> && ...) && MP::is_unique_v<std::remove_cvref_t<Ts>...> && sizeof...(Ts) > 0)
+            requires((Component<std::remove_cvref_t<Ts>> && ...) && detail::is_unique_v<std::remove_cvref_t<Ts>...> && sizeof...(Ts) > 0)
         void remove(const Entity entity)
         {
             Command& cmd = commands.emplace_back();
@@ -466,8 +466,8 @@ namespace Swelter
 
     inline void CommandBuffer::apply()
     {
-        #ifdef HS_DEBUG_MODE
-            debugAssertion(world->iterating == 0, "CommandBuffer::apply called in the middle of an iteration.");
+        #if SWELTER_DEBUG
+            SWELTER_ASSERT(world->iterating == 0, "CommandBuffer::apply called in the middle of an iteration.");
         #endif
         for (const Command& cmd : commands)
         {
@@ -499,7 +499,7 @@ namespace Swelter
                 else
                 {
                     // Arena build components need to be destroyed anyway.
-                    debugWarning("CommandBuffer: create() called for an invalid entity");
+                    SWELTER_WARN("CommandBuffer: create() called for an invalid entity");
                     destroyValues(cmd);
                 }
                 break;
@@ -513,7 +513,7 @@ namespace Swelter
                 }
                 else 
                 {
-                    debugWarning("CommandBuffer: destroy() called for an invalid entity");
+                    SWELTER_WARN("CommandBuffer: destroy() called for an invalid entity");
                 }
                 break;
             }
@@ -557,7 +557,7 @@ namespace Swelter
                 else
                 { 
                     // Arena build components need to be destroyed anyway.
-                    debugWarning("CommandBuffer: add() called for an invalid entity"); 
+                    SWELTER_WARN("CommandBuffer: add() called for an invalid entity"); 
                     destroyValues(cmd);
 
                 }
@@ -572,7 +572,7 @@ namespace Swelter
                 }
                 else
                 {
-                    debugWarning("CommandBuffer: remove() called for an invalid entity");
+                    SWELTER_WARN("CommandBuffer: remove() called for an invalid entity");
                 }
                 break;
             }

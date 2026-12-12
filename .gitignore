@@ -14,6 +14,7 @@ _deps
 CMakeUserPresets.json
 /build/
 .vs
+.vscode
 
 
 # Obsidian config

@@ -20,7 +20,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
 # The bench presets inherit from release, so benchmarks are always measured in release:
-# debug has asserts, log and no optimizations. Each one has its own folder (build/bench, build/bench-msvc,
+# debug has assertions and no optimizations. Each one has its own folder (build/bench, build/bench-msvc,
 # build/bench-clang) and turns on the benchmark targets, so the normal release build does not download
 # Google Benchmark or EnTT. The build folder is not deleted, so the dependencies are not downloaded again every time.
 $preset = switch ($Compiler) {
@@ -42,7 +42,7 @@ $compilerExe = switch ($Compiler) {
 if ($compilerExe -and -not (Get-Command $compilerExe -ErrorAction SilentlyContinue)) {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
     if (-not (Test-Path $vswhere)) {
-        Write-Error "No se encontro vswhere.exe: abre una Developer PowerShell de Visual Studio"
+        Write-Error "vswhere.exe not found: open a Developer PowerShell for Visual Studio"
         exit 1
     }
     $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -52,7 +52,7 @@ if ($compilerExe -and -not (Get-Command $compilerExe -ErrorAction SilentlyContin
     }
     $vcvars = Join-Path "$vsPath" "VC\Auxiliary\Build\vcvars64.bat"
     if (-not $vsPath -or -not (Test-Path $vcvars)) {
-        Write-Error "No se encontro vcvars64.bat de Visual Studio"
+        Write-Error "vcvars64.bat of Visual Studio not found"
         exit 1
     }
     # Runs vcvars64 in cmd and copies its environment variables into this session
@@ -60,7 +60,7 @@ if ($compilerExe -and -not (Get-Command $compilerExe -ErrorAction SilentlyContin
         if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] }
     }
     if (-not (Get-Command $compilerExe -ErrorAction SilentlyContinue)) {
-        Write-Error "$compilerExe no esta instalado en Visual Studio (clang-cl: componente 'Compilador de C++ Clang para Windows')"
+        Write-Error "$compilerExe is not installed in Visual Studio (clang-cl: component 'C++ Clang Compiler for Windows')"
         exit 1
     }
 }
@@ -74,7 +74,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $exe = Join-Path $buildDir "$target.exe"
 if (-not (Test-Path $exe)) {
-    Write-Error "No se encontro el ejecutable: $exe"
+    Write-Error "Executable not found: $exe"
     exit 1
 }
 
@@ -87,8 +87,8 @@ $date = Get-Date -Format "dd-MM-yyyy-HH'h'-mm'm'-ss's'"
 $prefix = if ($Compiler -eq "gcc") { $date } else { "${date}_$Compiler" }
 $outFile = Join-Path $resultsDir "${prefix}_${Ecs}_benchmark.json"
 
-Write-Host "`n--- Ejecutando $exe ---"
-Write-Host "--- Resultados en $outFile ---`n"
+Write-Host "`n--- Running $exe ---"
+Write-Host "--- Results in $outFile ---`n"
 
 # The CPU is hybrid: the same benchmark takes x1.7-2 longer on an E-core than on a P-core, and Windows
 # decides where each process runs. A child process inherits the affinity of its parent, so pinning this
@@ -96,7 +96,7 @@ Write-Host "--- Resultados en $outFile ---`n"
 $affinityText = if ($Affinity -ne 0) { "0x{0:X}" -f $Affinity } else { "none" }
 if ($Affinity -ne 0) {
     [System.Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr]$Affinity
-    Write-Host "--- Afinidad: $affinityText ---`n"
+    Write-Host "--- Affinity: $affinityText ---`n"
 }
 
 # Google Benchmark writes its header (date, CPU...) to stderr; it is not an error

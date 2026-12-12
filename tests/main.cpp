@@ -12,7 +12,7 @@
 
 #include "test.hpp"
 
-#include <log.hpp>
+#include <swelter/assert.hpp>
 
 #include <algorithm>
 #include <array>
@@ -80,7 +80,6 @@ namespace
     std::size_t total_checks{ 0 };
     std::size_t total_failed_checks{ 0 };
     std::size_t tests_run{ 0 };
-    bool finished = false;              // False while the tests run: tells a normal end from an exit in the middle
     bool colors = false;
 
     const char* green() { return colors ? "\x1b[32m" : ""; }
@@ -162,22 +161,26 @@ namespace
         }
     }
 
-    // An assertion inside the ECS (debugAssertion/runTimeAssertion) ends the program with std::exit,
-    // so the runner never gets back from the test. Without this the console would show nothing.
-    void onExit()
+    // Assert handler of the runner. A failed assertion inside the ECS (SWELTER_ASSERT/SWELTER_RUN_TIME_ASSERT)
+    // never returns to the test, so the runner reports it here: the assertion, the test it happened in
+    // and what had failed before. Then it leaves with std::_Exit(1) instead of letting Swelter call
+    // std::abort(): CTest and CI get a normal failure code, there is no abort dialog on Windows, and
+    // no destructor runs on a state that is known to be broken.
+    void onAssertFailed(const char* expr, const char* message, std::source_location where)
     {
-        if (finished)
-        {
-            return;
-        }
-
         std::cout << '\n' << red() << bold() << "ABORTED";
         if (current != nullptr)
         {
             std::cout << " in " << current->name;
         }
-        std::cout << ": an assertion of the ECS stopped the program. Its message is in the log (log/execution)."
-                  << reset() << '\n';
+        std::cout << ": an assertion of the ECS failed" << reset() << '\n';
+
+        std::cout << red() << "  SWELTER_ASSERT(" << expr << ")";
+        if (message[0] != '\0')
+        {
+            std::cout << " \"" << message << "\"";
+        }
+        std::cout << "\n  at " << where.file_name() << ":" << where.line() << reset() << '\n';
 
         if (current != nullptr && !current->failures.empty())
         {
@@ -195,6 +198,7 @@ namespace
             }
         }
         std::cout.flush();
+        std::_Exit(1);
     }
 }
 
@@ -225,12 +229,12 @@ namespace SwelterTest
 
 int main(int argc, char** argv)
 {
-    // The warnings of the ECS (some tests print them on purpose) go to a file, not to the console.
-    // HS_DEBUG_MODE is always defined in this target, so logInit() is never empty.
-    logInit();
-
     colors = enableColors();
-    std::atexit(onExit);
+    Swelter::setAssertHandler(&onAssertFailed);
+
+    // Some tests trigger warnings of the ECS on purpose (removing a missing component, recording a
+    // command for an invalid entity...): they are expected, so they are discarded to keep the output clean.
+    Swelter::setWarningHandler([](const char*, std::source_location) {});
 
     const std::string_view filter = argc > 1 ? argv[1] : "";
 
@@ -279,11 +283,9 @@ int main(int argc, char** argv)
             std::cout << red() << " (no test matches \"" << filter << "\")" << reset();
         }
         std::cout << '\n';
-        finished = true;
         return 1;
     }
 
     printSummary();
-    finished = true;
     return failed.empty() ? 0 : 1;
 }

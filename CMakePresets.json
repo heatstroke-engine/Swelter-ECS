@@ -32,10 +32,10 @@
             "name": "bench",
             "inherits": "release",
             "cacheVariables": {
-                "HSECS_BUILD_BENCHMARKS": "ON",
-                "HSECS_BUILD_ENTT_BENCHMARKS": "ON",
-                "HSECS_BUILD_SANDBOX": "OFF",
-                "HSECS_BUILD_TESTS": "OFF",
+                "SWELTER_BUILD_BENCHMARKS": "ON",
+                "SWELTER_BUILD_ENTT_BENCHMARKS": "ON",
+                "SWELTER_BUILD_SANDBOX": "OFF",
+                "SWELTER_BUILD_TESTS": "OFF",
                 "CMAKE_CXX_COMPILER": "g++"
             }
         },

@@ -21,7 +21,14 @@ namespace
 
     struct STiny  { char c[3]{}; };                                         // Leaves the offset odd
     struct SAligned8 { double d{ 0.0 }; };                                  // Needs an address multiple of 8
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable: 4324)      // Padded because of alignas: that is the point of this type
+#endif
     struct alignas(128) SWide { int x{ 0 }; };                              // More aligned than a block
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
     struct SHuge { std::byte data[Swelter::detail::BLOCK_SIZE + 1]; };      // Bigger than a block
 
     // Records the order in which the instances are destroyed
@@ -43,30 +50,30 @@ namespace
 // Compile time: the helpers that split the terms of a system
 [[maybe_unused]] static void singletonTraitsChecks()
 {
-    using MP::Singleton;
-    using MP::Typelist;
-    using MP::Filter_t;
-    using MP::is_same_v;
+    using Swelter::Singleton;
+    using Swelter::detail::Typelist;
+    using Swelter::detail::Filter_t;
+    using Swelter::detail::is_same_v;
 
     // SingletonInner keeps the const of the wrapped type, Base would remove it
-    compileTimeAssertion(is_same_v<MP::SingletonInner_t<Singleton<const STime>>, const STime>);
-    compileTimeAssertion(is_same_v<MP::SingletonInner_t<Singleton<STime>>, STime>);
+    static_assert(is_same_v<Swelter::detail::SingletonInner_t<Singleton<const STime>>, const STime>);
+    static_assert(is_same_v<Swelter::detail::SingletonInner_t<Singleton<STime>>, STime>);
 
-    compileTimeAssertion(MP::isSingleton_v<Singleton<STime>>);
-    compileTimeAssertion(!MP::isSingleton_v<STime>);
-    compileTimeAssertion(!MP::isSingleton_v<MP::With<STime>>);
+    static_assert(Swelter::detail::isSingleton_v<Singleton<STime>>);
+    static_assert(!Swelter::detail::isSingleton_v<STime>);
+    static_assert(!Swelter::detail::isSingleton_v<Swelter::With<STime>>);
 
     // The two filters split the terms: query terms on one side, singletons on the other, in order
-    compileTimeAssertion(is_same_v<
-        Filter_t<MP::IsSingletonTerm, Position, Singleton<const STime>, MP::With<TPlayer>, Singleton<SScore>>,
-        Typelist<Position, MP::With<TPlayer>>>);
-    compileTimeAssertion(is_same_v<
-        Filter_t<MP::IsNotSingletonTerm, Position, Singleton<const STime>, MP::With<TPlayer>, Singleton<SScore>>,
+    static_assert(is_same_v<
+        Filter_t<Swelter::detail::IsSingletonTerm, Position, Singleton<const STime>, Swelter::With<TPlayer>, Singleton<SScore>>,
+        Typelist<Position, Swelter::With<TPlayer>>>);
+    static_assert(is_same_v<
+        Filter_t<Swelter::detail::IsNotSingletonTerm, Position, Singleton<const STime>, Swelter::With<TPlayer>, Singleton<SScore>>,
         Typelist<Singleton<const STime>, Singleton<SScore>>>);
 
     // A system with only singletons gets an empty query
     using Node = Swelter::detail::SystemNode<void (*)(Swelter::Query<>&, Swelter::CommandBuffer&, const Swelter::World&, STime&), Singleton<STime>>;
-    compileTimeAssertion(is_same_v<Node::QueryType, Swelter::Query<>>);
+    static_assert(is_same_v<Node::QueryType, Swelter::Query<>>);
 }
 
 // Registry: dense IDs, shared by every spelling of the same type, separate from the components
@@ -223,7 +230,7 @@ TEST(Singleton, World)
         // A const World only gives read access
         const World& cw = w;
         CHECK(&cw.getSingleton<STime>() == &t);
-        compileTimeAssertion(std::is_same_v<decltype(cw.getSingleton<STime>()), const STime&>);
+        static_assert(std::is_same_v<decltype(cw.getSingleton<STime>()), const STime&>);
 
         CHECK(&cfg == &w.getSingleton<SConfig>());
     }
@@ -281,7 +288,7 @@ TEST(Singleton, Schedule)
     using Swelter::SingletonRegistry;
     using Swelter::detail::SystemBase;
     using Swelter::detail::SystemNode;
-    using MP::Singleton;
+    using Swelter::Singleton;
 
     // Access modes: Singleton<const T> is a read, Singleton<T> a write, apart from the components
     {
@@ -310,7 +317,7 @@ TEST(Singleton, Schedule)
         int time_calls{ 0 };
         s.add<Singleton<STime>>("time",
             [&time_calls](auto& q, CommandBuffer&, const World&, STime& t) {
-                compileTimeAssertion(std::is_same_v<std::remove_cvref_t<decltype(q)>, Swelter::Query<>>);
+                static_assert(std::is_same_v<std::remove_cvref_t<decltype(q)>, Swelter::Query<>>);
                 ++time_calls;
                 t.dt = 0.5f;
                 t.total += t.dt;

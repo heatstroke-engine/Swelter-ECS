@@ -199,7 +199,7 @@ TEST(World, Destroy)
         }
     }
 
-    // Destroying a dead entity stops the program in debug (runTimeAssertion), so it is not tested here
+    // Destroying a dead entity stops the program in debug (SWELTER_RUN_TIME_ASSERT), so it is not tested here
 }
 
 // World: add and remove (moving an entity between archetypes)
@@ -749,8 +749,8 @@ TEST(World, Bundles)
 // World: add overwrites components that can't be assigned by rebuilding them in place
 TEST(World, AddNonAssignable)
 {
-    compileTimeAssertion(Swelter::Component<Fixed>);
-    compileTimeAssertion(!std::is_copy_assignable_v<Fixed> && !std::is_move_assignable_v<Fixed>);
+    static_assert(Swelter::Component<Fixed>);
+    static_assert(!std::is_copy_assignable_v<Fixed> && !std::is_move_assignable_v<Fixed>);
 
     const int alive_before = Fixed::alive;
     {

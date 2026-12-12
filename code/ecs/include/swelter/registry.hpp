@@ -6,8 +6,8 @@
  */
 
 #include <swelter/config.hpp>
-#include <warning.hpp>
-#include <typetraits.hpp>
+#include <swelter/assert.hpp>
+#include <swelter/detail/meta.hpp>
 #include <type_traits>
 #include <vector>
 #include <algorithm>
@@ -134,7 +134,7 @@ namespace Swelter
          */
         static ComponentInfo info(CmpId_t id)
         {
-            debugAssertion(id < cmpinfo().size(), "Out of bounds id");
+            SWELTER_ASSERT(id < cmpinfo().size(), "Out of bounds id");
 
             return cmpinfo()[id];
         }
@@ -178,7 +178,7 @@ namespace Swelter
              */
             static CmpId_t enlistType(ComponentInfo cmpinfo0)
             {
-                debugAssertion(cmpinfo().size() < MAX_COMPONENTS, "Max component capacity exceeded.");
+                SWELTER_ASSERT(cmpinfo().size() < MAX_COMPONENTS, "Max component capacity exceeded.");
 
                 cmpinfo().emplace_back(cmpinfo0);
 
@@ -223,7 +223,7 @@ namespace Swelter
         template<typename... Ts>
         static BundleId_t id()
         {
-            compileTimeAssertion(MP::is_unique_v<std::remove_cvref_t<Ts>...>);
+            static_assert(detail::is_unique_v<std::remove_cvref_t<Ts>...>);
 
             return idImpl<std::remove_cvref_t<Ts>...>();
         }
@@ -237,7 +237,7 @@ namespace Swelter
          */
         static const std::vector<CmpId_t>& ids(const BundleId_t id)
         {
-            debugAssertion(id < bundles().size());
+            SWELTER_ASSERT(id < bundles().size());
 
             return bundles()[id].sorted;
         }
@@ -254,7 +254,7 @@ namespace Swelter
          */
         static const std::vector<CmpId_t>& declaredIds(const BundleId_t id)
         {
-            debugAssertion(id < bundles().size());
+            SWELTER_ASSERT(id < bundles().size());
 
             return bundles()[id].declared;
         }
@@ -383,7 +383,7 @@ namespace Swelter
         static SingletonId_t enlist_impl()
         {
             const SingletonId_t v = next_id.fetch_add(1);
-            debugAssertion(v < MAX_SINGLETONS, "Max singleton capacity exceeded");
+            SWELTER_ASSERT(v < MAX_SINGLETONS, "Max singleton capacity exceeded");
 
             return v;
         }

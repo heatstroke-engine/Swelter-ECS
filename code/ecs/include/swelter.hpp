@@ -8,6 +8,7 @@
  * stored together in fixed-size chunks with SoA layout.
  */
 
+#include <swelter/version.hpp>
 #include <swelter/config.hpp>
 #include <swelter/query.hpp>
 #include <swelter/entity.hpp>

@@ -7,7 +7,7 @@
 
 #include <cstdint>
 #include <type_traits>
-#include <warning.hpp>
+#include <swelter/assert.hpp>
 
 
 namespace Swelter
@@ -37,6 +37,6 @@ namespace Swelter
      */
     inline constexpr Entity NULL_ENTITY = {UINT32_MAX, UINT32_MAX};
 
-    compileTimeAssertion(sizeof(Entity) == 8);
-    compileTimeAssertion(std::is_trivially_copyable_v<Entity>);
+    static_assert(sizeof(Entity) == 8);
+    static_assert(std::is_trivially_copyable_v<Entity>);
 }

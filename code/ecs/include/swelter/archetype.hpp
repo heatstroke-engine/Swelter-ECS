@@ -73,7 +73,7 @@ namespace Swelter
             --N;
         }while(cursor > CHUNK_SIZE);
 
-        debugAssertion(compute_result.capacity >= MIN_CHUNK_CAPACITY);
+        SWELTER_ASSERT(compute_result.capacity >= MIN_CHUNK_CAPACITY);
 
 
         return compute_result;
@@ -194,8 +194,8 @@ namespace Swelter
             chunks()
         {
             // The archetype identity is the sorted list of ids: getColumn<T> relies on it (lower_bound)
-            debugAssertion(std::ranges::is_sorted(ids), "Archetype ids must be sorted");
-            debugAssertion(std::ranges::adjacent_find(ids) == ids.end(), "Archetype ids must not be repeated");
+            SWELTER_ASSERT(std::ranges::is_sorted(ids), "Archetype ids must be sorted");
+            SWELTER_ASSERT(std::ranges::adjacent_find(ids) == ids.end(), "Archetype ids must not be repeated");
         }
 
         /**
@@ -212,9 +212,9 @@ namespace Swelter
             chunks()
         {
             // The archetype identity is the sorted list of ids: getColumn<T> relies on it (lower_bound)
-            debugAssertion(std::ranges::is_sorted(ids), "Archetype ids must be sorted");
-            debugAssertion(std::ranges::adjacent_find(ids) == ids.end(), "Archetype ids must not be repeated");
-            debugAssertion(bitset0 == buildBitSet(ids0), "Wrong compute bitset");
+            SWELTER_ASSERT(std::ranges::is_sorted(ids), "Archetype ids must be sorted");
+            SWELTER_ASSERT(std::ranges::adjacent_find(ids) == ids.end(), "Archetype ids must not be repeated");
+            SWELTER_ASSERT(bitset0 == buildBitSet(ids0), "Wrong compute bitset");
         }
 
 
@@ -292,7 +292,7 @@ namespace Swelter
         std::size_t cmpIdToColumnId(const CmpId_t id) const noexcept
         {
             const auto it = std::ranges::lower_bound(ids, id);
-            debugAssertion(it != ids.end() && *it == id, "The archetype doesn't have that component");
+            SWELTER_ASSERT(it != ids.end() && *it == id, "The archetype doesn't have that component");
 
             return (std::distance(ids.begin(), it));
         }
@@ -306,7 +306,7 @@ namespace Swelter
          */
         void* getColumn(const std::size_t chunk_i, const std::size_t cmp_i) noexcept
         {
-            debugAssertion(chunk_i < chunks.size() && cmp_i < layout.offsets.size());
+            SWELTER_ASSERT(chunk_i < chunks.size() && cmp_i < layout.offsets.size());
 
             return chunks[chunk_i].chunk->data + layout.offsets[cmp_i];
         }
@@ -320,7 +320,7 @@ namespace Swelter
          */
         const void* getColumn(const std::size_t chunk_i, const std::size_t cmp_i) const noexcept
         {
-            debugAssertion(chunk_i < chunks.size() && cmp_i < layout.offsets.size());
+            SWELTER_ASSERT(chunk_i < chunks.size() && cmp_i < layout.offsets.size());
 
             return chunks[chunk_i].chunk->data + layout.offsets[cmp_i];
         }
@@ -338,8 +338,8 @@ namespace Swelter
         T* getColumn(const std::size_t chunk_i) noexcept
         {
             auto it = std::ranges::lower_bound(ids, CmpRegistry::id<T>());
-            debugAssertion(it != ids.end());
-            debugAssertion(*it == CmpRegistry::id<T>());
+            SWELTER_ASSERT(it != ids.end());
+            SWELTER_ASSERT(*it == CmpRegistry::id<T>());
             std::size_t cmp_i = std::distance(ids.begin(),it);
 
             return static_cast<T*>(getColumn(chunk_i, cmp_i));
@@ -358,8 +358,8 @@ namespace Swelter
         const T* getColumn(const std::size_t chunk_i) const noexcept
         {
             auto it = std::ranges::lower_bound(ids, CmpRegistry::id<T>());
-            debugAssertion(it != ids.end());
-            debugAssertion(*it == CmpRegistry::id<T>());
+            SWELTER_ASSERT(it != ids.end());
+            SWELTER_ASSERT(*it == CmpRegistry::id<T>());
             std::size_t cmp_i = std::distance(ids.begin(),it);
 
             return static_cast<T*>(getColumn(chunk_i, cmp_i));
@@ -373,7 +373,7 @@ namespace Swelter
          */
         std::span<const Entity> getEntities(const std::size_t chunk_i) const noexcept
         {
-            debugAssertion(chunk_i < chunks.size());
+            SWELTER_ASSERT(chunk_i < chunks.size());
             return {reinterpret_cast<const Entity*>(chunks[chunk_i].chunk->data), chunks[chunk_i].count};
         }
 
@@ -383,7 +383,7 @@ namespace Swelter
          */
         std::span<Entity> getEntities(std::size_t chunk_i) noexcept
         {
-            debugAssertion(chunk_i < chunks.size());
+            SWELTER_ASSERT(chunk_i < chunks.size());
             return {reinterpret_cast<Entity*>(chunks[chunk_i].chunk->data), chunks[chunk_i].count};
         }
 
@@ -400,7 +400,7 @@ namespace Swelter
          */
         std::optional<Entity> removeRow(const std::size_t chunk_i, const std::size_t row)
         {
-            debugAssertion(chunk_i < chunks.size() && row < chunks[chunk_i].count);
+            SWELTER_ASSERT(chunk_i < chunks.size() && row < chunks[chunk_i].count);
 
             // Delete non trivial cmps
             for(std::size_t i{}; i < cmps_info.size(); ++i)
@@ -434,7 +434,7 @@ namespace Swelter
          */
         std::optional<Entity> fillHole(const std::size_t chunk_i, const std::size_t row)
         {
-            debugAssertion(chunk_i < chunks.size() && row < chunks[chunk_i].count);
+            SWELTER_ASSERT(chunk_i < chunks.size() && row < chunks[chunk_i].count);
 
             std::optional<Entity> moved_e;
 

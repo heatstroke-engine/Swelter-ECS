@@ -20,11 +20,11 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $exe = Join-Path $buildDir "$target.exe"
 if (-not (Test-Path $exe)) {
-    Write-Error "No se encontro el ejecutable: $exe"
+    Write-Error "Executable not found: $exe"
     exit 1
 }
 
-Write-Host "`n--- Ejecutando $exe $Filter ---`n"
+Write-Host "`n--- Running $exe $Filter ---`n"
 if ($Filter -ne "") {
     & $exe $Filter
 } else {
