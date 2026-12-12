@@ -327,6 +327,18 @@ namespace MP
     template<typename T>
     using base_t = Base<T>::type;
 
+    /**
+     * @brief True if T is a filter term of a query (With or Without), which has no data.
+     *
+     * Predicate for Filter: `Filter_t<IsFilterTerm, Terms...>` keeps only the data terms.
+     * @tparam T Query term.
+     */
+    template <typename T>
+    struct IsFilterTerm : constant<bool, isWith_v<T> || isWithout_v<T>>
+    {
+
+    };
+
 
     /**
      * @brief Compile-time list of types.
@@ -469,28 +481,34 @@ namespace MP
     };
 
     /**
-     * @brief Builds a Typelist with the data terms of a query: the types of Ts that are not With or Without.
+     * @brief Builds a Typelist with the types of Ts for which `Pred<T>::value` is false: the ones that match are dropped.
      *
      * The kept types stay in the same order and keep their cv-qualifiers, so read (`const T`)
      * and write (`T`) terms can still be told apart.
-     * @tparam Ts Query terms.
+     * @code
+     * Filter_t<IsFilterTerm, Position, With<TPlayer>, const Health>  // Typelist<Position, const Health>
+     * Filter_t<std::is_const, int, const float, double>             // Typelist<int, double>
+     * @endcode
+     * @tparam Pred Predicate: a template with one type parameter and a `bool` `::value`
+     *              (IsFilterTerm, isWith, `std::is_const`...). It is passed without arguments.
+     * @tparam Ts   Types to filter.
      * @note This primary template is the base case: an empty pack yields an empty Typelist.
      */
-    template <typename... Ts>
+    template <template<typename> class Pred, typename... Ts>
     struct Filter : type_id<Typelist<>>
     {
 
     };
 
-    /// @brief Recursive case: filters the rest first, then drops T if it is With/Without or puts it in front otherwise.
-    template <typename T, typename... Ts>
-    struct Filter<T, Ts...> : IFT_t<(isWith_v<T> || isWithout_v<T>),Filter<Ts...>,Prepend<T, typename Filter<Ts...>::type>> 
+    /// @brief Recursive case: filters the rest first, then drops T if `Pred<T>::value` is true or puts it in front otherwise.
+    template <template<typename> class Pred, typename T, typename... Ts>
+    struct Filter<Pred, T, Ts...> : IFT_t<Pred<T>::value, Filter<Pred, Ts...>, Prepend<T, typename Filter<Pred, Ts...>::type>>
     {
 
     };
 
-    /// @brief Shortcut to Filter<Ts...>::type.
-    template <typename... Ts>
-    using Filter_t = typename Filter<Ts...>::type;
+    /// @brief Shortcut to Filter<Pred, Ts...>::type.
+    template <template<typename> class Pred, typename... Ts>
+    using Filter_t = typename Filter<Pred,Ts...>::type;
 
 }

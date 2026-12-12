@@ -6,6 +6,7 @@
  */
 
 #include <swelter/config.hpp>
+#include <swelter/block.hpp>
 #include <swelter/registry.hpp>
 #include <swelter/entity.hpp>
 #include <swelter/chunk.hpp>
@@ -22,21 +23,6 @@ namespace Swelter
 {
     using ArchetypeId_t = std::uint32_t;                            ///< Archetype ID type: its index in the World.
     inline constexpr ArchetypeId_t INVALID_ARCHETYPE = UINT32_MAX;  ///< Marks the absence of an archetype (e.g. an entity not placed yet).
-
-    namespace detail
-    {
-        /**
-         * @brief Rounds @p val up to the next multiple of @p align.
-         * @param val Value to round.
-         * @param align Alignment. Must be a power of two.
-         * @return The smallest multiple of @p align that is not less than @p val.
-         */
-        template <typename T>
-        constexpr inline T align_up(T val, T align)
-        {
-            return (val + (align - 1)) & ~(align - 1);
-        }
-    }
 
     /**
      * @brief Layout of the chunks of an archetype: how many rows fit and where each column starts.

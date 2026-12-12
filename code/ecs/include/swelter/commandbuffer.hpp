@@ -6,6 +6,7 @@
  */
 
 #include <swelter/config.hpp>
+#include <swelter/block.hpp>
 #include <swelter/archetype.hpp>
 #include <swelter/registry.hpp>
 #include <swelter/world.hpp>
@@ -24,20 +25,6 @@ namespace Swelter
 
     namespace detail
     {
-        constexpr std::size_t BLOCK_ALIGN = COLUMN_ALIGN;   ///< Alignment of a block: the largest alignment a component can have.
-        constexpr std::size_t BLOCK_SIZE = CHUNK_SIZE;      ///< Size of a block, in bytes.
-        compileTimeAssertion(BLOCK_SIZE >= (CHUNK_SIZE / MIN_CHUNK_CAPACITY), "A block must fit any component: a component fits at least MIN_CHUNK_CAPACITY times in a chunk.");
-
-        /**
-         * @brief Fixed-size piece of memory of a CommandArena.
-         *
-         * Aligned to BLOCK_ALIGN, so aligning an offset inside it also aligns the address.
-         */
-        struct alignas(BLOCK_ALIGN) Block
-        {
-            std::byte data[BLOCK_SIZE];     ///< Raw memory where the values are built.
-        };
-
         /**
          * @brief Linear allocator for the values recorded in a command buffer.
          *

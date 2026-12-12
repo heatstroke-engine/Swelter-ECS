@@ -4,6 +4,54 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 
 ---
 
+## 2026-12-11 – 2026-12-12 (#33)
+
+**Fase:** Fase 2 - ECS de arquetipos (singletons)
+
+**Tiempo invertido:** ~? horas (a completar)
+
+### Qué he hecho hoy
+- Decisión D-14 (singletons) escrita y aceptada, con su issue #33 como sub-issue de la #21 y la rama `feature/33_singletons`. D-13 actualizada con la nueva firma de los sistemas.
+- `SingletonRegistry` en `registry.hpp`: IDs propios y densos, con el concepto `SingletonType`, el límite `MAX_SINGLETONS` (64) en `config.hpp` y un contador `atomic`.
+- `SingletonArena` (`singletonarena.hpp`): construye cada singleton en bloques de tamaño fijo y no lo mueve nunca. Alinea el offset dentro del bloque, reserva aparte los singletons demasiado grandes o con más alineación y llama a los destructores en orden inverso.
+- `block.hpp`: `detail::Block`, `BLOCK_SIZE`, `BLOCK_ALIGN` y `align_up`, sacados de `commandbuffer.hpp` y `archetype.hpp` para que la arena no dependa del `World`.
+- `World`: tabla `singletons` (ID → dirección) y `singleton_arena`, con `emplaceSingleton` (con argumentos) y `getSingleton` (versión normal y `const`).
+- `MP::Filter` pasa a ser genérico, con un predicado como parámetro de plantilla de plantilla; `IsFilterTerm` es el predicado de las queries. Tests actualizados, más unos nuevos con `std::is_const` y `std::is_pointer`.
+
+### Decisiones de diseño
+- Almacén aparte en el `World`, de tipo a objeto. La tupla en compilación del ECS del curso anterior choca con D-03, y un singleton como entidad gasta un arquetipo y un chunk.
+- Arena por bloques: lo que importa es que las direcciones sean estables, no la localidad en caché (un singleton se lee una vez por sistema y frame).
+- Registro propio y con contador `atomic`: no consume `MAX_COMPONENTS` y es seguro entre hilos, a diferencia de los otros registros.
+- Se pueden crear en cualquier momento (con un aviso en el Doxygen) y no se pueden quitar. Pedir uno que no existe es un `debugAssertion`.
+- Los sistemas los declaran con `Singleton<const T>` / `Singleton<T>` en `add` y los reciben como parámetros después de los tres fijos, sin getter. `Query` no sabe nada de singletons.
+- Nombre: `Singleton`. Se descartaron *Resource* (chocará con los assets del motor 2D), *Context* (con los contextos gráficos) y *Climate* (no se entiende sin explicación).
+
+### Problemas / bloqueos
+- Registro: el `static` estaba en la función que recibe `T` sin limpiar, así que `Time` y `const Time&` tenían IDs distintos.
+- Arena: redondeaba el tamaño en vez de la posición, y el `Time` quedaba desalineado detrás de un `Input` de 3 bytes. También comparaba el cursor con un byte en vez de con el final del bloque, el bucle del destructor iba hacia arriba y la asignación por movimiento por defecto perdía objetos.
+- Ciclo de includes: la arena incluía `commandbuffer.hpp` para usar `detail::Block`, y este incluye `world.hpp`.
+- `emplaceSingleton`: `reserve` en vez de `resize`, y la comprobación de "ya existe" miraba el registro global en vez de la tabla del mundo.
+- `Filter` con predicado: le pasaba `Pred<T>` donde iba `Pred`, y un tipo donde `IFT` espera un `bool`.
+
+### Aprendizajes
+- Un `static` local es uno por instanciación de la plantilla: hay que limpiar el tipo antes de llegar a la función que lo guarda.
+- Lo que tiene que estar alineado es la dirección donde empieza el objeto, no su tamaño. Si el bloque empieza alineado a 64, basta con alinear el offset.
+- `reserve` solo reserva capacidad; `resize` crea los elementos.
+- Un header de bajo nivel nunca debe incluir uno de alto nivel. Lo que comparten dos piezas de abajo va en un header aún más abajo.
+- El registro es global, pero los datos son de cada mundo: la existencia se comprueba en el mundo.
+- `Pred` es la plantilla y se pasa tal cual; `Pred<T>` es un tipo, y su `::value` es el `bool`.
+- `replace_t<Query, Typelist<...>>` convierte una lista de tipos en una query sin tener que especializar `Query`.
+- Al diseñar una API hay que pensar en cuántas veces tiene que escribir lo mismo el usuario: declarar y luego pedir con un getter es repetir.
+
+### Próximos pasos
+- `Singleton<T>` e `isSingleton` en `typetraits.hpp`, y la forma de quedarse con los singletons (predicado negado o un filtro que conserve).
+- `SystemNode`: separar los términos, crear la query con `replace_t` y pasar los singletons al sistema en cada `run()`.
+- Permitir `Query<>` para los sistemas sin componentes.
+- Bitsets de lectura y escritura de singletons en `SystemBase`.
+- Tests de singletons (registro, arena, `World` y `Schedule`).
+
+---
+
 ## 2026-12-11 (#31)
 
 **Fase:** Fase 2 - ECS de arquetipos (análisis de benchmarks)

@@ -41,6 +41,7 @@ Formato de cada decisión:
 | D-11 | IDs de entidad y tabla de ubicaciones paginada | 2 | Aceptada |
 | D-12 | Errores: sin excepciones, aserciones en debug y `noexcept` solo donde aporta | 2 | Aceptada |
 | D-13 | Sistemas: callables con sus términos en un `Schedule` | 2 | Aceptada |
+| D-14 | Singletons: almacén en el `World` y declarados en los términos del sistema | 2 | Aceptada |
 
 ---
 
@@ -528,7 +529,7 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - **Orden:** de registro, con dependencias explícitas (`before`/`after`), o automático según los accesos (D-10).
 - **Decisión:**
   - **b) Callable con los términos como argumentos de plantilla:** `schedule.add<Terms...>("nombre", f)`. Valen las lambdas para sistemas cortos y las structs con `operator()` para los que tienen estado propio.
-  - **Firma fija:** `void(Query<Terms...>&, CommandBuffer&, const World&)`, comprobada al compilar con un mensaje claro. Un sistema que no usa el buffer o el mundo deja el parámetro sin nombre. Con `auto&` para la query no se repiten los términos.
+  - **Firma fija:** `void(Query<Terms...>&, CommandBuffer&, const World&)`, comprobada al compilar con un mensaje claro. Ampliada por D-14 (2026-12-12): después de los tres parámetros llega una referencia por cada `Singleton<>` declarado, en el mismo orden. Un sistema que no usa el buffer o el mundo deja el parámetro sin nombre. Con `auto&` para la query no se repiten los términos.
   - **El sistema recibe su query, su buffer y un `const World&`:** puede leer cualquier entidad con `get`, `has` y `valid`, pero los cambios estructurales solo pasan por el buffer.
   - **Nombre** en cada sistema, para depurar y, más adelante, para medir cada sistema.
   - **`Schedule`, una clase aparte de `World`:** guarda un `World&` y es dueña de cada sistema registrado, con su query y su `CommandBuffer` por valor (sin estado `static`). `World` sigue siendo solo almacenamiento; en la fase 3 el planificador será esta misma clase ampliada.
@@ -563,6 +564,80 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - **Coste:** dos llamadas virtuales por sistema y frame, fuera del bucle de entidades. Dentro del nodo el tipo del sistema se conoce y la llamada se puede inlinear. Pendiente de medir en la #20 con un `Schedule` de sistemas vacíos.
   - **Limitación conocida:** un sistema puede capturar el `World&` y hacer cambios estructurales directos fuera de un `each`. No se detecta (solo dentro de una iteración, con `iterating`); queda documentado en `add`. Detectarlo exigiría otro contador en `World`.
   - **Sin hacer en esta issue:** varias queries por sistema, quitar o desactivar sistemas, leer los términos de `S::Terms`, medir el tiempo de cada sistema por su nombre.
+
+### D-14 — Singletons: almacén en el `World` y declarados en los términos del sistema
+- **Estado / Fase / Fecha:** Aceptada · Fase 2 · 2026-12-11
+- **Contexto:**
+  - Hay datos de los que existe uno solo por mundo y que leen muchos sistemas: el tiempo del frame, la entrada, la cámara, el mapa del RTS (para el pathfinding) o la configuración de la partida.
+  - Hoy no tienen un sitio en el ECS. O se capturan en la lambda del sistema, y entonces quedan fuera del ECS, el planificador no los ve y pueden quedar colgando si mueren antes que el `Schedule` (D-13), o se crea a mano una entidad con ese componente y se busca con una query.
+  - En el ECS usado en el curso anterior, los singletons eran una lista de tipos en compilación (`MP::Typelist`) que el motor guardaba en una `std::tuple`, y se accedía con `std::get`. Es sencillo y no cuesta nada, pero obliga a conocerlos al compilar.
+  - **Restricciones:**
+    - los tipos son abiertos y se registran en ejecución, y `World` no es una plantilla (D-03);
+    - en la fase 3 el planificador tiene que saber qué singletons lee y escribe cada sistema (D-10). Como casi todos los sistemas leen el tiempo o la entrada, un solo sistema que los escriba obliga a ejecutar los demás después: son una fuente de conflictos importante;
+    - sin excepciones (D-12).
+- **Opciones:**
+  - **Dónde se guardan:**
+    - **a) Tupla en compilación** (el ECS del curso anterior): no cuesta nada, pero `World` pasaría a ser una plantilla con la lista de singletons. Choca con D-03.
+    - **b) Componente en una entidad única** (como flecs, donde un singleton es un componente añadido a su propia entidad): reutiliza arquetipos, queries y command buffers sin código nuevo, y el planificador lo ve como un componente más. A cambio, cada singleton ocupa un arquetipo y un chunk de 16 KB, el acceso pasa por la tabla de entidades y uno más grande que un chunk no cabe.
+    - **c) Almacén aparte en el `World`, de tipo a objeto** (como `ctx()` en EnTT o los `Resources` de Bevy): independiente de los arquetipos y con acceso O(1).
+  - **Memoria del almacén (si se elige c):**
+    - **Vector de bytes:** al crecer mueve los objetos, lo que invalida las referencias que tengan los sistemas y obliga a guardar una función de movimiento por tipo.
+    - **Una reserva por objeto (`unique_ptr`):** direcciones estables y muy simple, pero cada singleton queda en un sitio distinto del heap.
+    - **Arena propia por bloques:** direcciones estables, una reserva por bloque y los singletons juntos en memoria. Hay que gestionar la alineación de cada tipo, llamar a los destructores (una función de borrado por tipo, como en el `CommandBuffer`) y reservar aparte los que no quepan en un bloque. No libera huecos sueltos.
+    - Un singleton se lee una vez por sistema y frame, no una vez por entidad, así que la localidad en caché importa poco. Lo que decide es que las direcciones sean estables.
+  - **Identificación:**
+    - con los IDs del registro de componentes: comparte `MAX_COMPONENTS` y los bitsets de arquetipo, que crecerían sin necesidad;
+    - con un contador propio de IDs densos: el almacén es un `std::vector<void*>` indexado por el ID del singleton.
+  - **Cómo los pide un sistema:**
+    - **i) Libremente, a través del `const World&`** (`world.getSingleton<T>()`): no cambia `Schedule`, pero el planificador no lo ve (el mismo problema que anota D-13) y solo permite leer.
+    - **ii) Declarados en los mismos términos que la query** (por ejemplo, `add<CPhysics, const CTransform, Singleton<const Time>>`): un solo sitio para declararlo todo, pero el nodo tiene que separar los términos con metaprogramación antes de crear la query.
+    - **iii) Declarados en una lista aparte** y recibidos como un parámetro más del sistema: más explícito, pero cambia la firma fija de D-13.
+    - En los tres casos, `const T` significa lectura y `T` escritura, como en los términos de la query.
+  - **Cómo llegan al cuerpo del sistema (con ii):**
+    - **Con un getter en la query** (`q.template singleton<const Time>()`): no cambia la firma, pero cada singleton se escribe dos veces (en `add` y en el getter), y con `auto& q` hace falta la palabra `template`.
+    - **Como parámetros del sistema**, después de los tres fijos y en el orden de declaración (como `Res<T>` en Bevy, o los términos singleton de flecs, que llegan a la función del sistema): se declara una sola vez y la firma de la lambda muestra lo que usa el sistema. A cambio, la firma deja de ser totalmente fija.
+  - **Creación y vida:**
+    - solo al iniciar, antes del primer `run`, o en cualquier momento (directamente en `World` o con el `CommandBuffer`);
+    - si se pueden quitar o viven lo mismo que el `World`.
+  - **Si se pide uno que no existe:** `debugAssertion` (D-12), o devolver un puntero nulo para los opcionales.
+- **Decisión:**
+  - **c) Almacén aparte en el `World`**, de tipo a objeto. a) choca con D-03, y b) gasta un arquetipo y un chunk en cada singleton.
+  - **Memoria: una arena propia por bloques.** Las direcciones son estables, así que una referencia a un singleton sigue siendo válida aunque se creen otros.
+  - **Registro de IDs propio**, separado del de componentes: no consume `MAX_COMPONENTS` ni hace crecer los bitsets de arquetipo, y el almacén se indexa directamente por ID.
+  - **Se pueden crear en cualquier momento.** El Doxygen avisa de que crearlos mientras se ejecutan los sistemas es responsabilidad de quien usa la API.
+  - **No se pueden quitar:** viven hasta que se destruye el `World`. Una arena no libera huecos sueltos, y quitarlos dejaría referencias colgando en los sistemas.
+  - **Pedir uno que no existe es un error de programación:** `debugAssertion` (D-12), sin variante que devuelva un puntero nulo. Si se pide uno que no existe, casi seguro que se olvidó crearlo.
+  - **Cómo los pide un sistema: ii) declarados en los términos de `add`, con un envoltorio `Singleton<T>`, y recibidos como parámetros del sistema** (2026-12-12):
+    ```cpp
+    schedule.add<CPhysics, const CInput, Singleton<const Time>, Singleton<const Input>>("movement",
+        [](auto& q, CommandBuffer&, const World&, const Time& time, const Input& input) {
+            q.each([&](CPhysics& p, const CInput&) {
+                if (input.right) p.vx += 10.0f * time.dt;
+            });
+        });
+
+    schedule.add<Singleton<Time>>("time",   // solo un singleton, sin entidades
+        [&clock](auto&, CommandBuffer&, const World&, Time& time) { time.dt = clock.restart(); });
+    ```
+    - Es el mismo patrón que `With<T>` y `Without<T>`: un envoltorio que marca un término que no es un dato de las entidades.
+    - `Singleton<const T>` es de lectura y `Singleton<T>` de escritura, como en los términos de la query.
+    - Cada singleton se escribe una sola vez en `add` y llega como una referencia más, en el orden de declaración, después de los tres parámetros de D-13. Es lo mismo que hace `each` con los términos de la query, pero a nivel de sistema.
+    - El `Schedule` ve todos los accesos del sistema. Se descarta i) (acceso libre por el `const World&`) porque el planificador no lo ve y no permite escribir, y iii) (una lista aparte) porque repite los tipos. Se descarta el getter en la query porque obliga a escribir cada singleton dos veces.
+  - **Comprobaciones al compilar**, porque los términos se conocen en ese momento:
+    - la firma, con la misma aserción `is_invocable` de `add` (D-13), que ahora incluye una referencia por singleton. Pedir `Time&` de uno declarado `Singleton<const Time>` no compila: no se puede enlazar un `const Time` a un `Time&`;
+    - declarar el mismo singleton dos veces (`Singleton<Time>` y `Singleton<const Time>`).
+  - **Comprobación en ejecución:** que cada singleton declarado exista cuando se ejecuta el sistema (`debugAssertion`). Puede crearse después de registrar el sistema, así que el nodo no lo busca al construirse sino en cada `run()`, en la tabla del `World` (O(1)).
+- **Consecuencias:**
+  - `Query` no sabe nada de singletons: `SystemNode` separa los términos de `add` en los de componentes, con los que crea la query, y los `Singleton<>`, que busca en el `World` y pasa al sistema.
+  - Un sistema sin términos de componentes (como `"time"`) sigue recibiendo un primer parámetro, que es una query vacía: no busca arquetipos, y `each` y `eachChunk` no compilan. Hay que permitir `Query<>` en ese caso, porque hoy la aserción de query vacía lo rechaza.
+  - La firma de D-13 pasa a ser `(Query&, CommandBuffer&, const World&, Singletons&...)`: los tres parámetros fijos y una referencia por cada `Singleton<>`, en el mismo orden.
+  - Si el usuario recibe un singleton por valor (`Time time` en vez de `Time& time`), compila, pero trabaja con una copia y sus escrituras se pierden. Es la misma trampa que ya tiene `each`; se documenta en `add`.
+  - `SystemBase` necesita bitsets de lectura y escritura de singletons aparte de los de componentes, porque los IDs son de registros distintos.
+  - `World` tiene también un acceso directo a los singletons (`emplaceSingleton`, `getSingleton`) para el código de fuera de los sistemas: la inicialización, el bucle principal o los tests. Un sistema podría saltarse la declaración leyendo por su `const World&`. No se impide: es la misma limitación que anota D-13 para `get`, y se documenta.
+  - El `World` destruye los singletons al destruirse, llamando al destructor de cada uno.
+  - Un singleton que no se usa ocupa memoria hasta el final. Se acepta: hay pocos y viven toda la partida.
+  - Sin la variante nula, un singleton opcional tiene que existir siempre, aunque sea con un estado "vacío" propio.
+  - Fase 3: crear un singleton mientras otros hilos leen el almacén es una carrera de datos si la tabla `ID → dirección` crece. Habrá que limitarlo a las barreras o reservar la tabla por adelantado.
 
 ---
 

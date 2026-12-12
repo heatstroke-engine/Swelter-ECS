@@ -9,6 +9,7 @@
 #include <swelter/registry.hpp>
 #include <swelter/archetype.hpp>
 #include <swelter/entity_table.hpp>
+#include <swelter/singletonarena.hpp>
 #include <typetraits.hpp>
 #include <algorithm>
 #include <iterator>
@@ -37,8 +38,12 @@ namespace Swelter
      *
      * Archetypes are never destroyed while the world is alive, so an archetype ID
      * stays valid. The root archetype (no components) always has ID 0.
+     *
+     * The world also keeps its singletons (at most one object of each type, outside the
+     * archetypes) in a SingletonArena. They live until the world is destroyed and never move.
      * @warning Adding or removing components and destroying entities moves rows, so
      *          references returned by get() can stop being valid after those calls.
+     *          References to singletons always stay valid.
      * @warning Not thread-safe.
      */
     class World
@@ -56,7 +61,9 @@ namespace Swelter
             World() :
                 table(),
                 archetypes(),
-                cold_map()
+                cold_map(),
+                singletons(),
+                singleton_arena()
             {
                 findOrCreateArchetype({});
             }
@@ -338,6 +345,77 @@ namespace Swelter
             Query<Ts...> query()
             {
                 return Query<Ts...>(*this);
+            }
+
+            /**
+             * @brief Creates the singleton @p T of this world from @p values.
+             *
+             * The object is built in place in the singleton arena and lives until the world is
+             * destroyed: it can't be removed. Its address never changes, even when more singletons are added.
+             * @code
+             * world.emplaceSingleton<Time>();
+             * world.emplaceSingleton<MapGrid>(256, 256);
+             * @endcode
+             * @tparam T Singleton type. cv-qualifiers and references are removed.
+             * @tparam Ts Types of the constructor arguments.
+             * @param values Arguments forwarded to the constructor of @p T.
+             * @return The new singleton.
+             * @pre This world doesn't have a @p T yet (checked only in debug).
+             * @warning Creating a singleton while systems are running is the caller's responsibility:
+             *          a system that declares @p T must find it already created when it runs.
+             */
+            template<typename T, typename... Ts>
+                requires (SingletonType<std::remove_cvref_t<T>> && std::constructible_from<std::remove_cvref_t<T>, Ts...>)
+            std::remove_cvref_t<T>& emplaceSingleton(Ts&&... values)
+            {
+                using U = std::remove_cvref_t<T>;
+                SingletonId_t id = SingletonRegistry::id<U>();
+                debugAssertion(id >= singletons.size() || singletons[id] == nullptr, "Singleton already registered.");
+
+                singletons.resize(SingletonRegistry::count());
+
+                U* p = singleton_arena.allocate<U>(std::forward<Ts>(values)...);
+                singletons[id] = p;
+
+                return *p;
+            }
+
+            /**
+             * @brief Returns the singleton @p T of this world.
+             *
+             * For code outside the systems (initialization, main loop, tests). A system should
+             * declare its singletons with `Singleton<T>` in Schedule::add and receive them as
+             * parameters, so the Schedule knows what it reads and writes.
+             * @tparam T Singleton type. `const T` gives a read-only reference.
+             * @return Reference to the singleton, valid until the world is destroyed.
+             * @pre This world has a @p T, created with emplaceSingleton() (checked only in debug).
+             */
+            template<typename T>
+                requires SingletonType<std::remove_cvref_t<T>>
+            std::remove_reference_t<T>& getSingleton()
+            {
+                using U = std::remove_cvref_t<T>;
+                SingletonId_t id = SingletonRegistry::id<U>();
+                debugAssertion(id < singletons.size() && singletons[id] != nullptr, "Trying to get non registered singleton.");
+
+                return *static_cast<U*>(singletons[id]);
+            }
+
+            /**
+             * @brief Returns the singleton @p T of a const world, read-only.
+             * @tparam T Singleton type.
+             * @return Const reference to the singleton, valid until the world is destroyed.
+             * @pre This world has a @p T, created with emplaceSingleton() (checked only in debug).
+             */
+            template<typename T>
+                requires SingletonType<std::remove_cvref_t<T>>
+            const std::remove_reference_t<T>& getSingleton() const
+            {
+                using U = std::remove_cvref_t<T>;
+                SingletonId_t id = SingletonRegistry::id<U>();
+                debugAssertion(id < singletons.size() && singletons[id] != nullptr, "Trying to get non registered singleton.");
+
+                return *static_cast<U*>(singletons[id]);
             }
 
             #ifdef HS_DEBUG_MODE
@@ -852,5 +930,7 @@ namespace Swelter
             EntityTable table{};                                                        ///< Generation and location of every entity.
             std::vector<std::unique_ptr<Archetype> > archetypes{};                      ///< All archetypes, indexed by ID. unique_ptr keeps their address stable when the vector grows.
             std::unordered_map<std::bitset<MAX_COMPONENTS>, ArchetypeId_t> cold_map;    ///< Cold path: archetype of each set of IDs, used when there is no edge.
+            std::vector<void*> singletons{};                                            ///< Address of each singleton, indexed by its SingletonRegistry ID. nullptr if it doesn't exist in this World.
+            SingletonArena singleton_arena{};                                           ///< Memory of the singletons. Destroys them when the World is destroyed.
     };
 } // namespace Swelter

@@ -14,6 +14,7 @@
 #include <memory>
 #include <utility>
 #include <cstdint>
+#include <atomic>
 
 namespace Swelter
 {
@@ -311,5 +312,81 @@ namespace Swelter
                 static std::vector<BundleInfo> v;
                 return v;
             }
+    };
+
+    /**
+     * @brief Requirements of a singleton type: an object type that can be destroyed.
+     *
+     * Unlike Component, a singleton doesn't need a noexcept move: it is built once in
+     * the singleton arena and never moves. References, functions and `void` are rejected.
+     * @tparam T Type without cv-qualifiers or references.
+     */
+    template<typename T>
+    concept SingletonType = std::is_object_v<T> && std::destructible<T>;
+
+    using SingletonId_t = std::uint32_t;  ///< Singleton ID type.
+
+    /**
+     * @brief Global registry that gives each singleton type a runtime ID.
+     *
+     * A singleton is the only instance of a type in a World (time, input, game settings...).
+     * The first time a type is used it gets the next free ID, so IDs are small and dense and
+     * the World can keep its singletons in a table indexed by ID.
+     * It is separate from CmpRegistry: singletons don't use MAX_COMPONENTS or the archetype bitsets.
+     * @note IDs depend on the order of first use. They are not constexpr and are not stable between runs.
+     * @note Unlike the other registries, it is thread-safe: each ID is kept in a function-local
+     *       static, whose initialization the compiler synchronizes, and the counter is atomic, so
+     *       two different types registered at the same time from two threads never get the same ID.
+     */
+    struct SingletonRegistry
+    {
+        /**
+         * @brief Returns the ID of @p T, registering it the first time.
+         *
+         * cv-qualifiers and references are removed, so `T`, `const T` and `T&` share the same ID.
+         * @tparam T Singleton type.
+         * @return The ID of @p T.
+         */
+        template<typename T>
+             requires SingletonType<std::remove_cvref_t<T>>
+        static SingletonId_t id()
+        {
+            return enlist<std::remove_cvref_t<T>>();
+        }
+
+        /**
+         * @brief Number of registered singleton types.
+         */
+        static SingletonId_t count()
+        {
+            return next_id;
+        }
+
+    private:
+        /**
+         * @brief Holds the ID of @p T in a function-local static, so it is assigned only once.
+         * @tparam T Singleton type, already without cv-qualifiers or references.
+         */
+        template<SingletonType T>
+        static SingletonId_t enlist()
+        {
+            static const SingletonId_t id = enlist_impl();
+
+            return id;
+        }
+
+        /**
+         * @brief Takes the next free ID.
+         * @return The new ID.
+         * @pre Less than MAX_SINGLETONS types are registered (checked only in debug).
+         */
+        static SingletonId_t enlist_impl()
+        {
+            const SingletonId_t v = next_id.fetch_add(1);
+            debugAssertion(v < MAX_SINGLETONS, "Max singleton capacity exceeded");
+
+            return v;
+        }
+        inline static constinit std::atomic<SingletonId_t> next_id {0};  ///< Next free ID, which is also the number of registered types.
     };
 }

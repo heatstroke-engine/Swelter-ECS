@@ -64,7 +64,7 @@ namespace Swelter
         compileTimeAssertion((!std::is_reference_v<Terms> && ...), "Reference is not a valid type.");
         compileTimeAssertion(( ( (MP::isWith_v<Terms> || MP::isWithout_v<Terms>) || !std::is_empty_v<MP::base_t<Terms>> ) && ... ), "Tag used as data term: use With<T>");
         public:
-            using Data_t = MP::Filter_t<Terms...>; ///< Typelist with the data terms (`T` and `const T`), in the order they were written. E.g. `MP::Typelist<Position, const Velocity>`.
+            using Data_t = MP::Filter_t<MP::IsFilterTerm,Terms...>; ///< Typelist with the data terms (`T` and `const T`), in the order they were written. E.g. `MP::Typelist<Position, const Velocity>`.
 
             /**
              * @brief Builds the query and finds every archetype of @p world0 that matches it.
