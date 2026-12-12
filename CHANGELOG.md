@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the major version is 0,
 a new minor version may break the API.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-12
 
 First public release: the single-threaded archetype ECS (phase 2 of the project). The design
 decisions behind each feature are in [`log/design/decisions.md`](log/design/decisions.md).
