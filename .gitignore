@@ -1,3 +1,5 @@
+log/execution
+
 CMakeLists.txt.user
 CMakeCache.txt
 CMakeFiles
@@ -11,5 +13,9 @@ CTestTestfile.cmake
 _deps
 CMakeUserPresets.json
 /build/
+.vs
+.vscode
 
 
+# Obsidian config
+.obsidian/

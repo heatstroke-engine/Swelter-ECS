@@ -6,7 +6,17 @@
             "name": "base",
             "hidden": true,
             "binaryDir": "${sourceDir}/build/${presetName}",
-            "generator": "Ninja"
+            "generator": "Ninja",
+            "architecture": {
+                "value": "x64",
+                "strategy": "external"
+            },
+            "vendor": {
+                "microsoft.com/VisualStudioSettings/CMake/1.0": {
+                    "hostOS": ["Windows"],
+                    "intelliSenseMode": "windows-msvc-x64"
+                }
+            }
         },
         {
             "name": "debug",
@@ -17,10 +27,39 @@
             "name": "release",
             "inherits": "base",
             "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+        },
+        {
+            "name": "bench",
+            "inherits": "release",
+            "cacheVariables": {
+                "SWELTER_BUILD_BENCHMARKS": "ON",
+                "SWELTER_BUILD_ENTT_BENCHMARKS": "ON",
+                "SWELTER_BUILD_SANDBOX": "OFF",
+                "SWELTER_BUILD_TESTS": "OFF",
+                "CMAKE_CXX_COMPILER": "g++"
+            }
+        },
+        {
+            "name": "bench-msvc",
+            "inherits": "bench",
+            "cacheVariables": {
+                "CMAKE_CXX_COMPILER": "cl"
+            }
+        },
+        {
+            "name": "bench-clang",
+            "inherits": "bench",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "clang-cl",
+                "CMAKE_CXX_COMPILER": "clang-cl"
+            }
         }
     ],
     "buildPresets": [
         { "name": "debug", "configurePreset": "debug" },
-        { "name": "release", "configurePreset": "release" }
+        { "name": "release", "configurePreset": "release" },
+        { "name": "bench", "configurePreset": "bench" },
+        { "name": "bench-msvc", "configurePreset": "bench-msvc" },
+        { "name": "bench-clang", "configurePreset": "bench-clang" }
     ]
 }
