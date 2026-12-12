@@ -38,10 +38,12 @@ namespace Swelter
             virtual ~SystemBase() = default;
 
             /**
-             * @brief Calls the system with its query, its command buffer and the world.
-             * @param w World the system reads. Structural changes only go through its buffer.
+             * @brief Calls the system with its query, its command buffer, the world and its singletons.
+             * @param w World of the system. Non-const only to give write access to the singletons
+             *          declared as `Singleton<T>`: the system itself receives a `const World&`, and
+             *          structural changes only go through its buffer.
              */
-            virtual void run(const World& w) = 0;
+            virtual void run(World& w) = 0;
 
             /**
              * @brief Applies the command buffer of the system, if it has pending commands.
@@ -57,6 +59,8 @@ namespace Swelter
             std::string name;                       ///< Name of the system, unique in its Schedule.
             std::bitset<MAX_COMPONENTS> read;       ///< Components its query reads (`const T`).
             std::bitset<MAX_COMPONENTS> write;      ///< Components its query writes (`T`).
+            std::bitset<MAX_SINGLETONS> singleton_read;     ///< Singletons the system reads (`Singleton<const T>`), by SingletonRegistry ID.
+            std::bitset<MAX_SINGLETONS> singleton_write;    ///< Singletons the system writes (`Singleton<T>`), by SingletonRegistry ID.
 
         protected:
             /**
@@ -77,11 +81,16 @@ namespace Swelter
          *
          * @tparam F Type of the callable, as Schedule::add() deduces it: `Lambda&` for an lvalue
          *           (the node keeps a copy) or `Lambda` for an rvalue (it is moved).
-         * @tparam Terms Terms of the query of the system.
+         * @tparam Terms Terms of the system, as written in Schedule::add: query terms and `MP::Singleton<T>`.
          */
         template<typename F, typename... Terms>
         struct SystemNode final : public SystemBase
         {
+            // Filter drops the types that match the predicate, so each list keeps the opposite of its predicate.
+            using SingletonTerms = MP::Filter_t<MP::IsNotSingletonTerm, Terms...>;  ///< Only the Singleton terms, e.g. `MP::Typelist<MP::Singleton<const Time>>`.
+            using CmpTerms       = MP::Filter_t<MP::IsSingletonTerm, Terms...>;     ///< The query terms, without the singletons.
+            using QueryType      = MP::replace_t<Query, CmpTerms>;                  ///< Query built from the query terms, e.g. `Query<CPhysics, const CInput>`.
+
             /**
              * @brief Builds the query and the buffer on @p w and copies the access modes into the base.
              *
@@ -98,14 +107,29 @@ namespace Swelter
             {
                 SystemBase::read = query.getReads();
                 SystemBase::write = query.getWrites();
+                [&]<typename... Ts>(MP::Typelist<Ts...>) {
+                    ([&]() {
+                        using S = MP::SingletonInner_t<Ts>;
+                        if constexpr (std::is_const_v<S>)
+                        {
+                            SystemBase::singleton_read.set(SingletonRegistry::id<S>());
+                        }
+                        else
+                        {
+                            SystemBase::singleton_write.set(SingletonRegistry::id<S>());
+                        }
+                    }(), ...);
+                }(SingletonTerms{});
             }
 
             /**
              * @copydoc SystemBase::run
              */
-            void run(const World& w) override
+            void run(World& w) override
             {
-                f(query, cmd, w);
+                [&]<typename... Ts>(MP::Typelist<Ts...>) {
+                    f(query, cmd, std::as_const(w), w.getSingleton<MP::SingletonInner_t<Ts>>()...);
+                }(SingletonTerms{});
             }
 
             /**
@@ -121,7 +145,7 @@ namespace Swelter
 
         private:
             std::decay_t<F> f;          ///< The system, by value.
-            Query<Terms...> query;      ///< Its query, cached between frames.
+            QueryType query;            ///< Its query, cached between frames.
             CommandBuffer cmd;          ///< Its command buffer, reused between frames.
         };
     } // namespace detail
@@ -130,21 +154,27 @@ namespace Swelter
      * @brief Owns the systems of a world and runs them in registration order.
      *
      * A system is any callable with the signature
-     * `void(Query<Terms...>&, CommandBuffer&, const World&)`, registered with its terms:
+     * `void(Query<Terms...>&, CommandBuffer&, const World&, Singletons&...)`, registered with its
+     * terms: the query terms and one `MP::Singleton<T>` per singleton it uses. The singletons
+     * arrive after the three fixed parameters, in the order they are declared.
      *
      * @code
      * Swelter::World w;
+     * w.emplaceSingleton<Time>();
      * Swelter::Schedule schedule(w);
-     * float dt = 0.f;
      *
-     * schedule.add<const Velocity, Position>("movement",
-     *     [&dt](auto& q, Swelter::CommandBuffer&, const Swelter::World&) {
-     *         q.each([&](const Velocity& v, Position& p) { p.x += v.x * dt; });
+     * schedule.add<MP::Singleton<Time>>("time",
+     *     [](auto&, Swelter::CommandBuffer&, const Swelter::World&, Time& time) {
+     *         time.dt = frameTime();
+     *     });
+     *
+     * schedule.add<const Velocity, Position, MP::Singleton<const Time>>("movement",
+     *     [](auto& q, Swelter::CommandBuffer&, const Swelter::World&, const Time& time) {
+     *         q.each([&](const Velocity& v, Position& p) { p.x += v.x * time.dt; });
      *     });
      *
      * while (running)
      * {
-     *     dt = frameTime();
      *     schedule.run();
      * }
      * @endcode
@@ -183,16 +213,28 @@ namespace Swelter
          *     });
          * @endcode
          *
-         * @tparam Terms Terms of the query of the system (data terms, `MP::With<T>`, `MP::Without<T>`).
+         * A system that uses singletons declares them as terms and receives them as parameters:
+         * @code
+         * schedule.add<Position, MP::Singleton<const Time>, MP::Singleton<Score>>("collect",
+         *     [](auto& q, Swelter::CommandBuffer&, const Swelter::World&, const Time& time, Score& score) { ... });
+         * @endcode
+         *
+         * @tparam Terms Terms of the system: query terms (data terms, `MP::With<T>`, `MP::Without<T>`)
+         *               and `MP::Singleton<T>` (write) or `MP::Singleton<const T>` (read).
          * @tparam F Type of the callable, deduced. An lvalue is copied and an rvalue is moved.
          * @param name Name of the system, to debug and to measure it.
-         * @param f The system: `void(Query<Terms...>&, CommandBuffer&, const World&)`.
-         *          A parameter it doesn't use can be left unnamed. With `auto&` for the query,
-         *          the terms are not repeated.
+         * @param f The system: `void(Query<query terms...>&, CommandBuffer&, const World&, Singletons&...)`,
+         *          with one reference per singleton in the order they are declared (`const T&` for
+         *          `Singleton<const T>`, `T&` for `Singleton<T>`). A parameter it doesn't use can be
+         *          left unnamed. With `auto&` for the query, the terms are not repeated.
          * @pre @p f can be called with that signature (checked at compile time).
+         * @pre Each singleton is declared only once (checked at compile time).
+         * @pre Every declared singleton exists in the world when the system runs (checked only in debug).
          * @pre No other system of this schedule has the same name (checked only in debug).
          * @pre The schedule is not running: a system can't add systems (checked only in debug).
          * @warning A lambda that captures by reference must not outlive what it captures.
+         * @warning A singleton received by value (`Time time` instead of `Time& time`) compiles,
+         *          but the system works on a copy and its writes are lost.
          * @warning A system must not capture the World to change it directly: structural
          *          changes only go through its CommandBuffer. Outside an iteration this is not
          *          detected, but it breaks the guarantees the phase 3 scheduler relies on.
@@ -200,7 +242,12 @@ namespace Swelter
         template<typename... Terms, typename F>
         void add(std::string name, F&& f)
         {
-            compileTimeAssertion(std::is_invocable_v<std::decay_t<F>&, Query<Terms...>&, CommandBuffer&, const World&>, "Schedule::add: the system must be callable as (Query<Terms...>&, CommandBuffer&, const World&).");
+            using Node = detail::SystemNode<F, Terms...>;
+
+            [&]<typename... Ts>(MP::Typelist<Ts...>) {
+                compileTimeAssertion(std::is_invocable_v<std::decay_t<F>&, typename Node::QueryType&, CommandBuffer&, const World&, MP::SingletonInner_t<Ts>& ...>, "Schedule::add: the system must be callable as (Query<query terms...>&, CommandBuffer&, const World&, one reference per Singleton<T> in the order they are declared: const T& for Singleton<const T>, T& for Singleton<T>).");
+                compileTimeAssertion(MP::is_unique_v<std::remove_cv_t<MP::SingletonInner_t<Ts>>...>, "Schedule::add: each singleton can be declared only once (Singleton<T> and Singleton<const T> are the same singleton).");
+            }(typename Node::SingletonTerms{});
 
             #ifdef HS_DEBUG_MODE
                 debugAssertion(!running, "Schedule::add: adding a system while the schedule is running is not allowed.");
@@ -210,7 +257,7 @@ namespace Swelter
                 }
             #endif
 
-            systems.push_back(std::make_unique<detail::SystemNode<F, Terms...>>(*world, std::move(name), std::forward<F>(f)));
+            systems.push_back(std::make_unique<Node>(*world, std::move(name), std::forward<F>(f)));
         }
 
         /**

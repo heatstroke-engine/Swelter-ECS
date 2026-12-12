@@ -107,6 +107,7 @@ if(HSECS_BUILD_TESTS)
         tests/test_query.cpp
         tests/test_commandbuffer.cpp
         tests/test_schedule.cpp
+        tests/test_singleton.cpp
     )
     target_link_libraries(hsecs_tests PRIVATE hs_ecs)
     target_compile_options(hsecs_tests PRIVATE ${CXX_FLAGS_COMUNES})

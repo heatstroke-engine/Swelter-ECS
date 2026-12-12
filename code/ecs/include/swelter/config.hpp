@@ -85,6 +85,14 @@ namespace Swelter
     constexpr std::size_t MAX_COMPONENTS = 256;
 
     /**
+     * @brief Maximum number of singleton types that can be registered.
+     *
+     * It is also the size of the bitsets that record which singletons a system reads and writes.
+     * @see SingletonRegistry
+     */
+    constexpr std::size_t MAX_SINGLETONS = 64;
+
+    /**
      * @brief Number of records in each page of the EntityTable.
      *
      * Must be a power of two, so finding a record needs no division (see PAGE_SHIFT and PAGE_MASK).

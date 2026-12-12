@@ -33,10 +33,14 @@ namespace Swelter
      *
      * Checked at compile time:
      * - The component type of every term satisfies Component.
-     * - There is at least one term.
      * - No component appears twice, in any form (`T` together with `Without<T>` is a contradiction).
      * - No term is a reference.
+     * - No term is a `Singleton<T>`: singletons are declared in Schedule::add, not in a query.
      * - Tags are only used through With or Without, since they have no data to access.
+     *
+     * An empty query (`Query<>`) is valid: it is the query a system that only uses singletons
+     * receives. It never looks at the archetypes (it requires nothing, so it would match all of
+     * them), and each() and eachChunk() don't compile on it.
      *
      * The query stores archetypes, not entities, so structural changes (create, destroy,
      * add, remove) never touch it. It keeps the matching archetypes in a cache, and on each
@@ -59,12 +63,12 @@ namespace Swelter
     template<typename... Terms> requires (Component<MP::base_t<Terms>> && ...)
     class Query
     {
-        compileTimeAssertion(sizeof...(Terms) > 0, "Empty query is not allowed");
         compileTimeAssertion(MP::is_unique_v<MP::base_t<Terms>...>, "Query terms must be unique.");
         compileTimeAssertion((!std::is_reference_v<Terms> && ...), "Reference is not a valid type.");
-        compileTimeAssertion(( ( (MP::isWith_v<Terms> || MP::isWithout_v<Terms>) || !std::is_empty_v<MP::base_t<Terms>> ) && ... ), "Tag used as data term: use With<T>");
+        compileTimeAssertion((!MP::isSingleton_v<Terms> && ...), "Singleton<T> is not a query term: declare it in Schedule::add.");
+        compileTimeAssertion(( ( (MP::isWith_v<Terms> || MP::isWithout_v<Terms> || MP::isSingleton_v<Terms>) || !std::is_empty_v<MP::base_t<Terms>> ) && ... ), "Tag used as data term: use With<T>");
         public:
-            using Data_t = MP::Filter_t<Terms...>; ///< Typelist with the data terms (`T` and `const T`), in the order they were written. E.g. `MP::Typelist<Position, const Velocity>`.
+            using Data_t = MP::Filter_t<MP::IsFilterTerm,Terms...>; ///< Typelist with the data terms (`T` and `const T`), in the order they were written. E.g. `MP::Typelist<Position, const Velocity>`.
 
             /**
              * @brief Builds the query and finds every archetype of @p world0 that matches it.
@@ -85,7 +89,6 @@ namespace Swelter
             {
                 computeBitsets();
                 update();
-
             }
 
             /**
@@ -137,6 +140,8 @@ namespace Swelter
             template<typename F>
             void each(F&& f)
             {
+                compileTimeAssertion(sizeof...(Terms) > 0, "Query<>::each call in an empty query.");
+
                [&]<typename... Ts>(MP::Typelist<Ts...>) {
                     if constexpr (std::is_invocable_v<F&, const Entity&, Ts&...> || std::is_invocable_v<F&, Ts&...>)
                     {
@@ -179,6 +184,8 @@ namespace Swelter
             template<typename F>
             void eachChunk(F&& f)
             {
+                compileTimeAssertion(sizeof...(Terms) > 0, "Query<>::eachChunk call in an empty query.");
+
                 [&]<typename... Ts>(MP::Typelist<Ts...>) {
                     compileTimeAssertion(std::is_invocable_v<F&, std::span<const Entity>, std::span<Ts>...>, "eachChunk: the function must take (span<const Entity>, span<T>...), one span per data term in the order of the query. Use span<const T> for const terms.");
                 }(Data_t{});
@@ -324,30 +331,35 @@ namespace Swelter
              * Only looks at the archetypes from #checked on. If there are no new ones it is a
              * single comparison. For each new match it resolves the column of each data term
              * once, with a binary search over the sorted IDs of the archetype.
+             * An empty query (`Query<>`) never looks at the archetypes: it requires nothing, so
+             * it would match all of them.
              */
             void update()
             {
-                while(checked < world->archetypes.size())
+                if constexpr (sizeof...(Terms) > 0)
                 {
-                    Archetype* archetype = world->archetypes[checked].get();
-
-                    if(match(archetype))
+                    while(checked < world->archetypes.size())
                     {
-                        MatchedArchetype& mach = archetypes.emplace_back();
+                        Archetype* archetype = world->archetypes[checked].get();
 
-                        mach.arch = archetype;
-                        std::size_t k {};
-                        [&]<typename... Ts>(MP::Typelist<Ts...>) {
-                        ([&]() {
-                            auto it = std::lower_bound(archetype->ids.begin(), archetype->ids.end(), CmpRegistry::id<Ts>());
-                            debugAssertion(it != archetype->ids.end() && *it == CmpRegistry::id<Ts>());
-                            auto indice = it - archetype->ids.begin();
-                            mach.columns[k++] = static_cast<std::uint32_t>(indice);
-                        }(), ...);
-                        }(Data_t{});
+                        if(match(archetype))
+                        {
+                            MatchedArchetype& mach = archetypes.emplace_back();
+
+                            mach.arch = archetype;
+                            std::size_t k {};
+                            [&]<typename... Ts>(MP::Typelist<Ts...>) {
+                            ([&]() {
+                                auto it = std::lower_bound(archetype->ids.begin(), archetype->ids.end(), CmpRegistry::id<Ts>());
+                                debugAssertion(it != archetype->ids.end() && *it == CmpRegistry::id<Ts>());
+                                auto indice = it - archetype->ids.begin();
+                                mach.columns[k++] = static_cast<std::uint32_t>(indice);
+                            }(), ...);
+                            }(Data_t{});
+                        }
+                        // Update checked arch counter.
+                        ++checked;
                     }
-                    // Update checked arch counter.
-                    ++checked;
                 }
             }
 

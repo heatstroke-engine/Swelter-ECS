@@ -4,6 +4,69 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 
 ---
 
+## 2026-12-11 – 2026-12-12 (#33)
+
+**Fase:** Fase 2 - ECS de arquetipos (singletons)
+
+**Tiempo invertido:** ~? horas (a completar)
+
+### Qué he hecho hoy
+- Decisión D-14 (singletons) escrita y aceptada, con su issue #33 como sub-issue de la #21 y la rama `feature/33_singletons`. D-13 actualizada con la nueva firma de los sistemas.
+- `SingletonRegistry` en `registry.hpp`: IDs propios y densos, con el concepto `SingletonType`, el límite `MAX_SINGLETONS` (64) en `config.hpp` y un contador `atomic`.
+- `SingletonArena` (`singletonarena.hpp`): construye cada singleton en bloques de tamaño fijo y no lo mueve nunca. Alinea el offset dentro del bloque, reserva aparte los singletons demasiado grandes o con más alineación y llama a los destructores en orden inverso.
+- `block.hpp`: `detail::Block`, `BLOCK_SIZE`, `BLOCK_ALIGN` y `align_up`, sacados de `commandbuffer.hpp` y `archetype.hpp` para que la arena no dependa del `World`.
+- `World`: tabla `singletons` (ID → dirección) y `singleton_arena`, con `emplaceSingleton` (con argumentos) y `getSingleton` (versión normal y `const`).
+- `MP::Filter` pasa a ser genérico, con un predicado como parámetro de plantilla de plantilla; `IsFilterTerm` es el predicado de las queries. Tests actualizados, más unos nuevos con `std::is_const` y `std::is_pointer`.
+- `MP::Singleton<T>`, `isSingleton`, `SingletonInner` (el tipo de dentro, con su `const`) y los predicados `IsSingletonTerm` / `IsNotSingletonTerm` en `typetraits.hpp`.
+- `SystemNode` separa los términos de `add`: con los de componentes crea la query (`replace_t<Query, ...>`) y los `Singleton<>` los busca en el `World` en cada `run()` y se los pasa al sistema después de los tres parámetros fijos. Rellena los bitsets `singleton_read` / `singleton_write` de `SystemBase`.
+- `SystemBase::run` recibe `World&` para poder dar `T&` a los singletons de escritura; el sistema sigue recibiendo `const World&` (`std::as_const`).
+- `Schedule::add` comprueba al compilar la firma con los singletons y que no se declare dos veces el mismo.
+- `Query<>` permitida: `update()` no mira los arquetipos y `each` / `eachChunk` no compilan. `Query` rechaza `Singleton<T>` con un mensaje que dice dónde declararlo.
+- Suite de tests nueva `Singleton` (`tests/test_singleton.cpp`): registro, arena, `World` y `Schedule`. 33 tests en debug y release.
+
+### Decisiones de diseño
+- Almacén aparte en el `World`, de tipo a objeto. La tupla en compilación del ECS del curso anterior choca con D-03, y un singleton como entidad gasta un arquetipo y un chunk.
+- Arena por bloques: lo que importa es que las direcciones sean estables, no la localidad en caché (un singleton se lee una vez por sistema y frame).
+- Registro propio y con contador `atomic`: no consume `MAX_COMPONENTS` y es seguro entre hilos, a diferencia de los otros registros.
+- Se pueden crear en cualquier momento (con un aviso en el Doxygen) y no se pueden quitar. Pedir uno que no existe es un `debugAssertion`.
+- Los sistemas los declaran con `Singleton<const T>` / `Singleton<T>` en `add` y los reciben como parámetros después de los tres fijos, sin getter. `Query` no sabe nada de singletons.
+- Nombre: `Singleton`. Se descartaron *Resource* (chocará con los assets del motor 2D), *Context* (con los contextos gráficos) y *Climate* (no se entiende sin explicación).
+- No se especializa `Query` para recibir una `Typelist`: la plantilla principal la rechazaría y sería otra clase. Se usa `replace_t<Query, CmpTerms>` y `Query` no cambia.
+- `run(World&)` en la base en vez de guardar un `World&` en cada nodo: el `Schedule` ya tiene un `World*` no `const`.
+- La comprobación de `Query<>` va dentro de `update()` y no en el constructor, para que ningún camino (tampoco `debugUpdate()`) recoja arquetipos.
+
+### Problemas / bloqueos
+- Registro: el `static` estaba en la función que recibe `T` sin limpiar, así que `Time` y `const Time&` tenían IDs distintos.
+- Arena: redondeaba el tamaño en vez de la posición, y el `Time` quedaba desalineado detrás de un `Input` de 3 bytes. También comparaba el cursor con un byte en vez de con el final del bloque, el bucle del destructor iba hacia arriba y la asignación por movimiento por defecto perdía objetos.
+- Ciclo de includes: la arena incluía `commandbuffer.hpp` para usar `detail::Block`, y este incluye `world.hpp`.
+- `emplaceSingleton`: `reserve` en vez de `resize`, y la comprobación de "ya existe" miraba el registro global en vez de la tabla del mundo.
+- `Filter` con predicado: le pasaba `Pred<T>` donde iba `Pred`, y un tipo donde `IFT` espera un `bool`.
+- Al cambiar `Filter_t` se rompieron los tests de `test_typetraits.cpp`, que lo usaban sin predicado.
+- `SystemNode` pasaba al sistema el envoltorio `Singleton<const Time>` en vez de `const Time`: registraba el envoltorio como otro singleton y `is_const_v` siempre daba `false`.
+- Con el `const World&` de `run` solo se podía obtener `const T&`, así que un sistema no podía escribir un singleton.
+- La aserción de `add` seguía comprobando la firma antigua, y una `Query<>` encajaba con todos los arquetipos.
+- `world.query<Singleton<T>>()` fallaba con el mensaje de los tags, que despistaba.
+
+### Aprendizajes
+- Un `static` local es uno por instanciación de la plantilla: hay que limpiar el tipo antes de llegar a la función que lo guarda.
+- Lo que tiene que estar alineado es la dirección donde empieza el objeto, no su tamaño. Si el bloque empieza alineado a 64, basta con alinear el offset.
+- `reserve` solo reserva capacidad; `resize` crea los elementos.
+- Un header de bajo nivel nunca debe incluir uno de alto nivel. Lo que comparten dos piezas de abajo va en un header aún más abajo.
+- El registro es global, pero los datos son de cada mundo: la existencia se comprueba en el mundo.
+- `Pred` es la plantilla y se pasa tal cual; `Pred<T>` es un tipo, y su `::value` es el `bool`.
+- `replace_t<Query, Typelist<...>>` convierte una lista de tipos en una query sin tener que especializar `Query`.
+- Al diseñar una API hay que pensar en cuántas veces tiene que escribir lo mismo el usuario: declarar y luego pedir con un getter es repetir.
+- Una lambda plantilla sobre `Typelist<Ts...>` desempaqueta una lista de tipos para usarla en un fold o como argumentos de una llamada.
+- Un envoltorio de tipo (`Singleton<const T>`) no es `const` aunque lo que tiene dentro lo sea: hay que sacar el tipo de dentro antes de preguntar nada.
+- Una query sin términos no es "ninguna entidad" sino "todas": no exigir nada encaja con todo.
+- Un mensaje de error tiene que decir qué hacer, no solo qué está mal ("declare it in Schedule::add").
+
+### Próximos pasos
+- Commit, PR de la #33 y marcar sus objetivos.
+- Fase 3: job system (D-10). Los bitsets de componentes y singletons de `SystemBase` son lo que usará el planificador para saber qué sistemas pueden ir a la vez.
+
+---
+
 ## 2026-12-11 (#31)
 
 **Fase:** Fase 2 - ECS de arquetipos (análisis de benchmarks)

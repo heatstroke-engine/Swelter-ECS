@@ -12,41 +12,56 @@ compileTimeAssertion(!MP::is_unique_v<int, int>);
 compileTimeAssertion(!MP::is_unique_v<int, float, float>);
 compileTimeAssertion(!MP::is_unique_v<int, float, int>);
 
-// MP::Filter: keeps the data terms in their order, with their cv-qualifiers, and drops With/Without
+// MP::Filter with IsFilterTerm: keeps the data terms in their order, with their cv-qualifiers, and drops With/Without
 [[maybe_unused]] static void filterChecks()
 {
     using MP::With;
     using MP::Without;
     using MP::Typelist;
     using MP::Filter_t;
+    using MP::IsFilterTerm;
     using MP::is_same_v;
 
     // Empty pack
-    compileTimeAssertion(is_same_v<Filter_t<>, Typelist<>>);
+    compileTimeAssertion(is_same_v<Filter_t<IsFilterTerm>, Typelist<>>);
 
     // Only data terms: everything is kept, in the same order
-    compileTimeAssertion(is_same_v<Filter_t<double>, Typelist<double>>);
-    compileTimeAssertion(is_same_v<Filter_t<int, double>, Typelist<int, double>>);
-    compileTimeAssertion(is_same_v<Filter_t<float, int, double>, Typelist<float, int, double>>);
-    compileTimeAssertion(is_same_v<Filter_t<Health, Position>, Typelist<Health, Position>>);
+    compileTimeAssertion(is_same_v<Filter_t<IsFilterTerm, double>, Typelist<double>>);
+    compileTimeAssertion(is_same_v<Filter_t<IsFilterTerm, int, double>, Typelist<int, double>>);
+    compileTimeAssertion(is_same_v<Filter_t<IsFilterTerm, float, int, double>, Typelist<float, int, double>>);
+    compileTimeAssertion(is_same_v<Filter_t<IsFilterTerm, Health, Position>, Typelist<Health, Position>>);
 
     // Only filters: nothing is kept
-    compileTimeAssertion(is_same_v<Filter_t<With<TPlayer>>, Typelist<>>);
-    compileTimeAssertion(is_same_v<Filter_t<Without<TPlayer>>, Typelist<>>);
-    compileTimeAssertion(is_same_v<Filter_t<With<TPlayer>, Without<Position>>, Typelist<>>);
+    compileTimeAssertion(is_same_v<Filter_t<IsFilterTerm, With<TPlayer>>, Typelist<>>);
+    compileTimeAssertion(is_same_v<Filter_t<IsFilterTerm, Without<TPlayer>>, Typelist<>>);
+    compileTimeAssertion(is_same_v<Filter_t<IsFilterTerm, With<TPlayer>, Without<Position>>, Typelist<>>);
 
     // Filters at the start, in the middle and at the end
-    compileTimeAssertion(is_same_v<Filter_t<With<TPlayer>, Position>, Typelist<Position>>);
-    compileTimeAssertion(is_same_v<Filter_t<Position, Without<TPlayer>>, Typelist<Position>>);
-    compileTimeAssertion(is_same_v<Filter_t<Position, With<TPlayer>, Health>, Typelist<Position, Health>>);
+    compileTimeAssertion(is_same_v<Filter_t<IsFilterTerm, With<TPlayer>, Position>, Typelist<Position>>);
+    compileTimeAssertion(is_same_v<Filter_t<IsFilterTerm, Position, Without<TPlayer>>, Typelist<Position>>);
+    compileTimeAssertion(is_same_v<Filter_t<IsFilterTerm, Position, With<TPlayer>, Health>, Typelist<Position, Health>>);
 
     // Mixed: order and const are kept, so read and write terms can be told apart later
     compileTimeAssertion(is_same_v<
-        Filter_t<Position, With<TPlayer>, const Health, Without<Name>>,
+        Filter_t<IsFilterTerm, Position, With<TPlayer>, const Health, Without<Name>>,
         Typelist<Position, const Health>>);
 
     // The wrapped type doesn't matter: a const one is dropped too
-    compileTimeAssertion(is_same_v<Filter_t<With<const Health>, Position>, Typelist<Position>>);
+    compileTimeAssertion(is_same_v<Filter_t<IsFilterTerm, With<const Health>, Position>, Typelist<Position>>);
+}
+
+// MP::Filter is generic: any one-parameter trait with a bool ::value works as the predicate
+[[maybe_unused]] static void filterPredicateChecks()
+{
+    using MP::Typelist;
+    using MP::Filter_t;
+    using MP::is_same_v;
+
+    // Drops the types for which the predicate is true, and keeps the rest in order
+    compileTimeAssertion(is_same_v<Filter_t<std::is_const, int, const float, double>, Typelist<int, double>>);
+    compileTimeAssertion(is_same_v<Filter_t<std::is_const, const int, const float>, Typelist<>>);
+    compileTimeAssertion(is_same_v<Filter_t<std::is_const, int, double>, Typelist<int, double>>);
+    compileTimeAssertion(is_same_v<Filter_t<std::is_pointer, int*, Position, double*, Health>, Typelist<Position, Health>>);
 }
 
 // MP::base_t: removes the With/Without wrapper and the cv-qualifiers and references
