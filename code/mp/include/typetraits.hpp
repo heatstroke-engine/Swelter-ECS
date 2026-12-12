@@ -230,6 +230,23 @@ namespace MP
     template<template <class... > class Container, typename List>
     using for_all_insert_template_t = for_all_insert_template<Container, List>::type;
 
+    /**
+     * @brief System term that declares access to the singleton T of the World.
+     *
+     * Not a query term: it is written in Schedule::add next to the query terms, the Schedule
+     * takes it out of the query and passes the singleton to the system as one more parameter.
+     * `Singleton<const T>` reads it (`const T&`) and `Singleton<T>` writes it (`T&`).
+     * @code
+     * schedule.add<Position, MP::Singleton<const Time>>("move",
+     *     [](auto& q, Swelter::CommandBuffer&, const Swelter::World&, const Time& time) { ... });
+     * @endcode
+     * @tparam T Singleton type, with `const` for read-only access.
+     */
+    template<typename T>
+    struct Singleton
+    {
+
+    };
 
     /**
      * @brief Query term that requires component T without giving access to its data.
@@ -297,6 +314,27 @@ namespace MP
     constexpr bool isWithout_v = isWithout<T>::value;
 
     /**
+     * @brief Holds a bool value that is true when T is Singleton<U> for some U.
+     * @tparam T Type to check.
+     */
+    template<typename T>
+    struct isSingleton : constant<bool,false>
+    {
+
+    };
+
+    /// @brief Specialization for Singleton<T>.
+    template<typename T>
+    struct isSingleton<Singleton<T>> : constant<bool,true>
+    {
+
+    };
+
+    /// @brief Shortcut to isSingleton<T>::value.
+    template<typename T>
+    constexpr bool isSingleton_v = isSingleton<T>::value;
+
+    /**
      * @brief Component type named by a query term, without the With/Without wrapper, cv-qualifiers or references.
      *
      * `Position`, `const Position&`, `With<const Position>` and `Without<Position>` all yield `Position`,
@@ -328,6 +366,30 @@ namespace MP
     using base_t = Base<T>::type;
 
     /**
+     * @brief Type wrapped by a Singleton term, keeping its cv-qualifiers.
+     *
+     * `Singleton<const Time>` yields `const Time`, so read and write access can still be told apart.
+     * Unlike Base, the `const` is not removed. Any other type yields itself.
+     * @tparam U System term.
+     */
+    template<typename U>
+    struct SingletonInner : type_id<U>
+    {
+
+    };
+
+    /// @brief Specialization for Singleton<T>: yields T as written, with its cv-qualifiers.
+    template<typename T>
+    struct SingletonInner<Singleton<T>> : type_id<T>
+    {
+
+    };
+
+    /// @brief Shortcut to SingletonInner<T>::type.
+    template<typename T>
+    using SingletonInner_t = SingletonInner<T>::type;
+
+    /**
      * @brief True if T is a filter term of a query (With or Without), which has no data.
      *
      * Predicate for Filter: `Filter_t<IsFilterTerm, Terms...>` keeps only the data terms.
@@ -339,6 +401,31 @@ namespace MP
 
     };
 
+    /**
+     * @brief True if T is a Singleton term.
+     *
+     * Predicate for Filter, which drops the types that match:
+     * `Filter_t<IsSingletonTerm, Terms...>` keeps the query terms (everything but the singletons).
+     * @tparam T System term.
+     */
+    template<typename T>
+    struct IsSingletonTerm : constant<bool, isSingleton_v<T>>
+    {
+
+    };
+
+    /**
+     * @brief True if T is not a Singleton term.
+     *
+     * Predicate for Filter, which drops the types that match:
+     * `Filter_t<IsNotSingletonTerm, Terms...>` keeps only the Singleton terms.
+     * @tparam T System term.
+     */
+    template<typename T>
+    struct IsNotSingletonTerm : constant<bool, !isSingleton_v<T>>
+    {
+
+    };
 
     /**
      * @brief Compile-time list of types.
