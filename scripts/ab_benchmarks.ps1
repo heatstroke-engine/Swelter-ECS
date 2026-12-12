@@ -46,13 +46,13 @@ $root = Split-Path -Parent $PSScriptRoot
 $inv = [System.Globalization.CultureInfo]::InvariantCulture
 
 if ($Labels.Count -ne $Executables.Count) {
-    Write-Error "Hace falta una etiqueta por ejecutable ($($Executables.Count))"
+    Write-Error "One label is needed per executable ($($Executables.Count))"
     exit 1
 }
 $exes = foreach ($e in $Executables) {
     $p = if ([System.IO.Path]::IsPathRooted($e)) { $e } else { Join-Path $root $e }
     if (-not (Test-Path $p)) {
-        Write-Error "No se encontro el ejecutable: $p"
+        Write-Error "Executable not found: $p"
         exit 1
     }
     $p
@@ -112,18 +112,18 @@ foreach ($round in 1..$Rounds) {
     foreach ($t in $Tests) {
         for ($i = 0; $i -lt $exes.Count; $i++) {
             $done++
-            Write-Progress -Activity "A/B de benchmarks" -Status "Ronda $round/$Rounds - $t - $($Labels[$i])" -PercentComplete (100 * $done / $total)
+            Write-Progress -Activity "Benchmark A/B" -Status "Round $round/$Rounds - $t - $($Labels[$i])" -PercentComplete (100 * $done / $total)
             $ns = Invoke-Run $exes[$i] $t
             if ($null -ne $ns) { $results[$t][$i].Add($ns) }
         }
     }
 }
-Write-Progress -Activity "A/B de benchmarks" -Completed
+Write-Progress -Activity "Benchmark A/B" -Completed
 $self.ProcessorAffinity = $oldAffinity
 
 # Table: median of the rounds of each executable, and its ratio against the first one
-$pinned = if ($Affinity -ne 0) { "afinidad 0x{0:X}" -f $Affinity } else { "sin afinidad" }
-"`nA/B intercalado: $Rounds rondas x $Repetitions repeticiones, mediana de las rondas, $pinned. Razon frente a $($Labels[0]).`n"
+$pinned = if ($Affinity -ne 0) { "affinity 0x{0:X}" -f $Affinity } else { "no affinity" }
+"`nInterleaved A/B: $Rounds rounds x $Repetitions repetitions, median of the rounds, $pinned. Ratio against $($Labels[0]).`n"
 $header = "{0,-32}" -f "Test"
 foreach ($l in $Labels) { $header += "{0,12}" -f $l }
 for ($i = 1; $i -lt $Labels.Count; $i++) { $header += "{0,12}" -f "$($Labels[$i])/$($Labels[0])" }
@@ -148,5 +148,5 @@ foreach ($t in $Tests) {
 
 if ($Out -ne "") {
     $csv | Export-Csv -Path $Out -NoTypeInformation -Encoding UTF8
-    "`nCSV en $Out"
+    "`nCSV written to $Out"
 }

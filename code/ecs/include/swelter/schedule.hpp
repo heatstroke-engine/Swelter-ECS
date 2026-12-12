@@ -249,7 +249,7 @@ namespace Swelter
                 static_assert(detail::is_unique_v<std::remove_cv_t<detail::SingletonInner_t<Ts>>...>, "Schedule::add: each singleton can be declared only once (Singleton<T> and Singleton<const T> are the same singleton).");
             }(typename Node::SingletonTerms{});
 
-            #ifdef SWELTER_DEBUG
+            #if SWELTER_DEBUG
                 SWELTER_ASSERT(!running, "Schedule::add: adding a system while the schedule is running is not allowed.");
                 for (const auto& sys : systems)
                 {
@@ -272,7 +272,7 @@ namespace Swelter
          */
         void run()
         {
-            #ifdef SWELTER_DEBUG
+            #if SWELTER_DEBUG
                 SWELTER_ASSERT(!running, "Schedule::run: a schedule cannot be run recursively.");
                 running = true;
             #endif
@@ -283,7 +283,7 @@ namespace Swelter
                 sys->apply();
             }
 
-            #ifdef SWELTER_DEBUG
+            #if SWELTER_DEBUG
                 running = false;
             #endif
         }
@@ -301,7 +301,7 @@ namespace Swelter
         Schedule(const Schedule&) = delete;
         Schedule& operator=(const Schedule&) = delete;
 
-        #ifdef SWELTER_DEBUG
+        #if SWELTER_DEBUG
             /**
              * @brief Test only: number of registered systems.
              *
@@ -330,7 +330,7 @@ namespace Swelter
     private:
         World* world;                                               ///< World the systems run on.
         std::vector<std::unique_ptr<detail::SystemBase>> systems;   ///< Systems in registration order.
-        #ifdef SWELTER_DEBUG
+        #if SWELTER_DEBUG
             bool running{ false };                                  ///< True while run() is running. Not atomic: a schedule runs on one thread.
         #endif
     };

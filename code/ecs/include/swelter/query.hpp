@@ -190,7 +190,7 @@ namespace Swelter
                     static_assert(std::is_invocable_v<F&, std::span<const Entity>, std::span<Ts>...>, "eachChunk: the function must take (span<const Entity>, span<T>...), one span per data term in the order of the query. Use span<const T> for const terms.");
                 }(Data_t{});
                 
-                #ifdef SWELTER_DEBUG
+                #if SWELTER_DEBUG
                 ++world->iterating;
                 #endif
 
@@ -212,12 +212,12 @@ namespace Swelter
                         }(Data_t{});
                     }
                 }
-                #ifdef SWELTER_DEBUG
+                #if SWELTER_DEBUG
                 --world->iterating;
                 #endif
             }
 
-            #ifdef SWELTER_DEBUG
+            #if SWELTER_DEBUG
                 /**
                  * @brief Test only: looks for matches in the archetypes created since the last update.
                  *

@@ -88,7 +88,7 @@ namespace Swelter
                 requires (Component<std::remove_cvref_t<Ts>> && ...)
             Entity create(Ts&&... values)
             {
-                #ifdef SWELTER_DEBUG
+                #if SWELTER_DEBUG
                 SWELTER_ASSERT(iterating == 0, "Structural change while iterating: use a CommandBuffer");
                 #endif
                 static_assert(detail::is_unique_v<std::remove_cvref_t<Ts>...>);
@@ -129,7 +129,7 @@ namespace Swelter
              */
             void destroy(const Entity& e)
             {
-                #ifdef SWELTER_DEBUG
+                #if SWELTER_DEBUG
                 SWELTER_ASSERT(iterating == 0, "Structural change while iterating: use a CommandBuffer");
                 #endif
 
@@ -252,7 +252,7 @@ namespace Swelter
             template<typename... Ts> requires (sizeof...(Ts) > 0 && (Component<std::remove_cvref_t<Ts>> && ...))
             void add(const Entity e, Ts&&... values)
             {
-                #ifdef SWELTER_DEBUG
+                #if SWELTER_DEBUG
                 SWELTER_ASSERT(iterating == 0, "Structural change while iterating: use a CommandBuffer");
                 #endif
 
@@ -319,7 +319,7 @@ namespace Swelter
             template<typename... Ts> requires (sizeof...(Ts) > 0 && (Component<std::remove_cvref_t<Ts>> && ...))
             void remove(const Entity e)
             {
-                #ifdef SWELTER_DEBUG
+                #if SWELTER_DEBUG
                 SWELTER_ASSERT(iterating == 0, "Structural change while iterating: use a CommandBuffer");
                 #endif
 
@@ -418,7 +418,7 @@ namespace Swelter
                 return *static_cast<U*>(singletons[id]);
             }
 
-            #ifdef SWELTER_DEBUG
+            #if SWELTER_DEBUG
                 /**
                  * @brief Test only: number of archetypes, including the root one.
                  *
@@ -512,7 +512,7 @@ namespace Swelter
 
         private:
             
-            #ifdef SWELTER_DEBUG
+            #if SWELTER_DEBUG
                 std::atomic<std::uint16_t> iterating{0}; ///< Active query iterations. Structural changes assert this is 0.
             #endif
             

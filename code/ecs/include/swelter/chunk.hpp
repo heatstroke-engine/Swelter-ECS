@@ -49,7 +49,7 @@ namespace Swelter
      * chunks have the same size, there is no external fragmentation.
      * The pool owns every chunk it creates and frees them at program exit.
      *
-     * In debug (HS_DEBUG_MODE) allocated chunks are filled with 0xCD and freed
+     * In debug (SWELTER_DEBUG) allocated chunks are filled with 0xCD and freed
      * chunks with 0xDD, to spot reads of uninitialized or freed memory.
      * @warning Not thread-safe.
      */
@@ -77,7 +77,7 @@ namespace Swelter
                 ret = frees().back();
                 frees().pop_back();
             }
-            #ifdef SWELTER_DEBUG
+            #if SWELTER_DEBUG
                 std::memset(ret->data,0xCD, CHUNK_SIZE);
             #endif
 
@@ -97,7 +97,7 @@ namespace Swelter
             SWELTER_ASSERT(std::ranges::find(frees(), chunk) == frees().end());
             SWELTER_ASSERT(std::ranges::find(owned(), chunk, &std::unique_ptr<Swelter::Chunk>::get) != owned().end());
 
-            #ifdef SWELTER_DEBUG
+            #if SWELTER_DEBUG
                 std::memset(chunk->data,0xDD, CHUNK_SIZE);
             #endif
 

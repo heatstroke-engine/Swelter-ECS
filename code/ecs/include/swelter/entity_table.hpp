@@ -181,7 +181,7 @@ namespace Swelter
             return record(e.index).archetype != INVALID_ARCHETYPE;
         }
 
-        #ifdef SWELTER_DEBUG
+        #if SWELTER_DEBUG
             /**
              * @brief Test only: overwrites the generation of an index.
              *

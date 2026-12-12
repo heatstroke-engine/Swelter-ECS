@@ -144,7 +144,7 @@ namespace Swelter
                 current = offset = 0;
             }
 
-            #ifdef SWELTER_DEBUG
+            #if SWELTER_DEBUG
                 /**
                  * @brief Test only: number of blocks allocated so far.
                  *
@@ -466,7 +466,7 @@ namespace Swelter
 
     inline void CommandBuffer::apply()
     {
-        #ifdef SWELTER_DEBUG
+        #if SWELTER_DEBUG
             SWELTER_ASSERT(world->iterating == 0, "CommandBuffer::apply called in the middle of an iteration.");
         #endif
         for (const Command& cmd : commands)
