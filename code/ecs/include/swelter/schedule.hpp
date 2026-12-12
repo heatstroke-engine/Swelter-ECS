@@ -109,7 +109,7 @@ namespace Swelter
                 SystemBase::write = query.getWrites();
                 // A member function and not a lambda inside the fold: Clang 18 crashes with a lambda
                 // inside a pack expansion inside another lambda.
-                [this]<typename... Ts>(detail::Typelist<Ts...>) {
+                [&]<typename... Ts>(detail::Typelist<Ts...>) {
                     (setSingletonAccess<Ts>(), ...);
                 }(SingletonTerms{});
             }
