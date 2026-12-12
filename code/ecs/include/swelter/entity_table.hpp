@@ -7,7 +7,7 @@
 
 #include <swelter/archetype.hpp>
 #include <swelter/config.hpp>
-#include <warning.hpp>
+#include <swelter/assert.hpp>
 #include <vector>
 #include <memory>
 #include <cstdint>
@@ -28,7 +28,7 @@ namespace Swelter
         ArchetypeId_t   archetype;      ///< Archetype of the entity, or INVALID_ARCHETYPE if it is not placed.
         RowLocation     location;       ///< Row of the entity in its archetype. In a free record, `row` is the next free index.
     };
-    compileTimeAssertion(sizeof(EntityRecord) == 16);
+    static_assert(sizeof(EntityRecord) == 16);
 
     /**
      * @brief Where an entity lives: its archetype and its row inside it.
@@ -84,7 +84,7 @@ namespace Swelter
             }
             else
             {
-                debugAssertion(next_index != UINT32_MAX, "Entity index space exhausted");
+                SWELTER_ASSERT(next_index != UINT32_MAX, "Entity index space exhausted");
 
                 std::uint32_t new_idx = next_index;
                 ensurePage(new_idx);
@@ -110,7 +110,7 @@ namespace Swelter
          */
         void release(const Entity e) noexcept
         {
-            debugAssertion(isAlive(e));
+            SWELTER_ASSERT(isAlive(e));
 
             EntityRecord& rec = record(e.index);
             ++rec.generation;
@@ -147,7 +147,7 @@ namespace Swelter
          */
         void place(const Entity e, const ArchetypeId_t arch, const RowLocation loc) noexcept
         {
-            debugAssertion(isAlive(e) && arch != INVALID_ARCHETYPE);
+            SWELTER_ASSERT(isAlive(e) && arch != INVALID_ARCHETYPE);
 
             EntityRecord& rec = record(e.index);
             rec.archetype = arch;
@@ -162,7 +162,7 @@ namespace Swelter
          */
         EntityLocation location(const Entity e) const noexcept
         {
-            debugAssertion(isAlive(e));
+            SWELTER_ASSERT(isAlive(e));
 
             const EntityRecord& rec = record(e.index);
             return {rec.archetype, rec.location};
@@ -176,12 +176,12 @@ namespace Swelter
          */
         bool isPlaced(const Entity e) const noexcept
         {
-            debugAssertion(isAlive(e));
+            SWELTER_ASSERT(isAlive(e));
 
             return record(e.index).archetype != INVALID_ARCHETYPE;
         }
 
-        #ifdef HS_DEBUG_MODE
+        #ifdef SWELTER_DEBUG
             /**
              * @brief Test only: overwrites the generation of an index.
              *
@@ -203,7 +203,7 @@ namespace Swelter
              */
             EntityRecord& record(const std::uint32_t index) noexcept
             {
-                debugAssertion(index < next_index);
+                SWELTER_ASSERT(index < next_index);
 
                 return pages[index >> PAGE_SHIFT][index & PAGE_MASK];
             }
@@ -213,7 +213,7 @@ namespace Swelter
              */
             const EntityRecord& record(const std::uint32_t index) const noexcept
             {
-                debugAssertion(index < next_index);
+                SWELTER_ASSERT(index < next_index);
 
                 return pages[index >> PAGE_SHIFT][index & PAGE_MASK];
             }

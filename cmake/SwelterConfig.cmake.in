@@ -1,0 +1,8 @@
+# Package configuration of Swelter, read by find_package(Swelter).
+# Swelter has no dependencies: it only defines the imported target Swelter::Swelter.
+
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/SwelterTargets.cmake")
+
+check_required_components(Swelter)

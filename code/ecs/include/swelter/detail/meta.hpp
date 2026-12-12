@@ -1,10 +1,59 @@
 #pragma once
 
-#include <warning.hpp>
+/**
+ * @file meta.hpp
+ * @brief Compile-time helpers of Swelter: the public query and system terms (With, Without, Singleton)
+ *        and the internal metaprogramming (Typelist, Filter, traits...) in Swelter::detail.
+ */
+
+#include <cstddef>
 #include <cstdint>
 #include <type_traits>
 
-namespace MP
+namespace Swelter
+{
+    /**
+     * @brief System term that declares access to the singleton T of the World.
+     *
+     * Not a query term: it is written in Schedule::add next to the query terms, the Schedule
+     * takes it out of the query and passes the singleton to the system as one more parameter.
+     * `Singleton<const T>` reads it (`const T&`) and `Singleton<T>` writes it (`T&`).
+     * @code
+     * schedule.add<Position, Swelter::Singleton<const Time>>("move",
+     *     [](auto& q, Swelter::CommandBuffer&, const Swelter::World&, const Time& time) { ... });
+     * @endcode
+     * @tparam T Singleton type, with `const` for read-only access.
+     */
+    template<typename T>
+    struct Singleton
+    {
+
+    };
+
+    /**
+     * @brief Query term that requires component T without giving access to its data.
+     *
+     * Used for tags, and for components whose value the query doesn't need.
+     * @tparam T Component type. cv-qualifiers and references are ignored.
+     */
+    template<typename T>
+    struct With
+    {
+
+    };
+
+    /**
+     * @brief Query term that excludes the archetypes that have component T.
+     * @tparam T Component type. cv-qualifiers and references are ignored.
+     */
+    template<typename T>
+    struct Without
+    {
+
+    };
+}
+
+namespace Swelter::detail
 {
     // Typelist FW
     template<typename... Ts>
@@ -82,7 +131,7 @@ namespace MP
     template<std::size_t N, typename... Ts>
     struct nth_type
     {
-        compileTimeAssertion(sizeof...(Ts) != 0, "Error: TypeList with 0 types.");
+        static_assert(sizeof...(Ts) != 0, "Error: TypeList with 0 types.");
     };
 
     /// @brief Shortcut to nth_type<N, Ts...>::type.
@@ -112,7 +161,7 @@ namespace MP
     template<typename T, typename... Ts>
     struct pos_type
     {
-        compileTimeAssertion(sizeof...(Ts) != 0 );
+        static_assert(sizeof...(Ts) != 0 );
     };
 
     /// @brief Base case: T is the first type of the pack, position 0.
@@ -142,7 +191,7 @@ namespace MP
     template<std::size_t i, typename... Ts>
     struct type_at
     {
-        compileTimeAssertion(i < sizeof...(Ts));
+        static_assert(i < sizeof...(Ts));
     };
 
     /// @brief Base case: index 0 yields the first type of the pack.
@@ -230,45 +279,6 @@ namespace MP
     template<template <class... > class Container, typename List>
     using for_all_insert_template_t = for_all_insert_template<Container, List>::type;
 
-    /**
-     * @brief System term that declares access to the singleton T of the World.
-     *
-     * Not a query term: it is written in Schedule::add next to the query terms, the Schedule
-     * takes it out of the query and passes the singleton to the system as one more parameter.
-     * `Singleton<const T>` reads it (`const T&`) and `Singleton<T>` writes it (`T&`).
-     * @code
-     * schedule.add<Position, MP::Singleton<const Time>>("move",
-     *     [](auto& q, Swelter::CommandBuffer&, const Swelter::World&, const Time& time) { ... });
-     * @endcode
-     * @tparam T Singleton type, with `const` for read-only access.
-     */
-    template<typename T>
-    struct Singleton
-    {
-
-    };
-
-    /**
-     * @brief Query term that requires component T without giving access to its data.
-     *
-     * Used for tags, and for components whose value the query doesn't need.
-     * @tparam T Component type. cv-qualifiers and references are ignored.
-     */
-    template<typename T>
-    struct With
-    {
-
-    };
-
-    /**
-     * @brief Query term that excludes the archetypes that have component T.
-     * @tparam T Component type. cv-qualifiers and references are ignored.
-     */
-    template<typename T>
-    struct Without
-    {
-
-    };
 
 
     /**
@@ -471,7 +481,7 @@ namespace MP
         template<typename T>
         consteval static std::size_t pos() noexcept
         {
-            compileTimeAssertion(contains<T>() && "T is not part of the typelist");
+            static_assert(contains<T>() && "T is not part of the typelist");
             return pos_type_v<T,Ts...>;
         }
 
@@ -493,7 +503,7 @@ namespace MP
     struct type_traits
     {
         constexpr static uint8_t list_size = TL::size();
-        compileTimeAssertion(list_size <= 64);
+        static_assert(list_size <= 64);
 
         /// @brief Smallest unsigned integer able to hold one bit per type of the list.
         using mask_type =   IFT_t< list_size <= 32 ,
@@ -517,7 +527,7 @@ namespace MP
         template<typename T>
         consteval static uint8_t id() noexcept
         {
-            compileTimeAssertion(TL::template contains<T>());
+            static_assert(TL::template contains<T>());
             return TL::template pos<T>();
         }
 

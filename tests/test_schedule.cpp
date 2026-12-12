@@ -19,7 +19,7 @@ TEST(Schedule, SystemNode)
         World w;
         auto sys = [](auto&, CommandBuffer&, const World&) {};
         using L = decltype(sys);
-        std::unique_ptr<SystemBase> node = std::make_unique<SystemNode<L, const Health, Position, MP::With<TPlayer>, MP::Without<Name>>>(w, "movement", std::move(sys));
+        std::unique_ptr<SystemBase> node = std::make_unique<SystemNode<L, const Health, Position, Swelter::With<TPlayer>, Swelter::Without<Name>>>(w, "movement", std::move(sys));
 
         CHECK(node->name == "movement");
         CHECK(node->read.count() == 1 && node->read.test(Swelter::CmpRegistry::id<Health>()));
@@ -215,12 +215,12 @@ TEST(Schedule, Add)
         s.add<const Health, Position>("move", [](auto&, CommandBuffer&, const World&) {});
 
         auto follow = [](auto&, CommandBuffer&, const World&) {};
-        s.add<Health, MP::With<TPlayer>>("follow", follow);                  // lvalue: the schedule keeps a copy
+        s.add<Health, Swelter::With<TPlayer>>("follow", follow);                  // lvalue: the schedule keeps a copy
 
         int out{ 0 };
         s.add<const Health>("count", CountHealth{ &out });
 
-        s.add<const Position, MP::Without<Name>>("mutable", [n = 0](auto&, CommandBuffer&, const World&) mutable { ++n; });
+        s.add<const Position, Swelter::Without<Name>>("mutable", [n = 0](auto&, CommandBuffer&, const World&) mutable { ++n; });
 
         CHECK(s.debugSystemCount() == 4);
         CHECK(s.debugSystem(0).name == "move");
@@ -423,7 +423,7 @@ TEST(Schedule, Run)
         const Entity follower = w.create(Health{ 0.f });
         Swelter::Schedule s(w);
 
-        s.add<Position, MP::Without<Health>>("leader", [](auto& q, CommandBuffer&, const World&) {
+        s.add<Position, Swelter::Without<Health>>("leader", [](auto& q, CommandBuffer&, const World&) {
             q.each([](Position& p) { p.x += 1.f; });
         });
         s.add<Health>("follow", [leader](auto& q, CommandBuffer&, const World& world) {
@@ -495,7 +495,7 @@ TEST(Schedule, Run)
                 for (std::size_t i{}; i < ps.size(); ++i) ps[i].y += hs[i].h;
             });
         });
-        s.add<const Health, MP::Without<TPlayer>>("health", [](auto& q, CommandBuffer& cmd, const World&) {
+        s.add<const Health, Swelter::Without<TPlayer>>("health", [](auto& q, CommandBuffer& cmd, const World&) {
             q.each([&](Entity e, const Health& h) {
                 if (h.h <= 0.f) cmd.destroy(e);
             });
@@ -509,7 +509,7 @@ TEST(Schedule, Run)
         CHECK(rendered == count - count / 3);       // the ones with Health 0 died before render
 
         std::size_t players{ 0 };
-        w.query<const Position, MP::With<TPlayer>>().each([&](const Position& p) {
+        w.query<const Position, Swelter::With<TPlayer>>().each([&](const Position& p) {
             ++players;
             CHECK(p.y == 1.f);
         });

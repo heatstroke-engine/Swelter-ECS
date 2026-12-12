@@ -6,7 +6,7 @@
  */
 
 #include <swelter/config.hpp>
-#include <warning.hpp>
+#include <swelter/assert.hpp>
 #include <memory>
 #include <cstring>
 #include <vector>
@@ -26,7 +26,7 @@ namespace Swelter
      */
     struct alignas(COLUMN_ALIGN) Chunk
     {
-        compileTimeAssertion(CHUNK_SIZE % COLUMN_ALIGN == 0);
+        static_assert(CHUNK_SIZE % COLUMN_ALIGN == 0);
 
         Chunk() = default;
 
@@ -38,7 +38,7 @@ namespace Swelter
         // Chunk data
         std::byte data[CHUNK_SIZE]; ///< Raw storage of the chunk.
     };
-    compileTimeAssertion(sizeof(Chunk) == CHUNK_SIZE);
+    static_assert(sizeof(Chunk) == CHUNK_SIZE);
 
 
     /**
@@ -77,7 +77,7 @@ namespace Swelter
                 ret = frees().back();
                 frees().pop_back();
             }
-            #ifdef HS_DEBUG_MODE
+            #ifdef SWELTER_DEBUG
                 std::memset(ret->data,0xCD, CHUNK_SIZE);
             #endif
 
@@ -93,11 +93,11 @@ namespace Swelter
          */
         static void deallocate(Chunk* chunk) noexcept
         {
-            debugAssertion(chunk != nullptr);
-            debugAssertion(std::ranges::find(frees(), chunk) == frees().end());
-            debugAssertion(std::ranges::find(owned(), chunk, &std::unique_ptr<Swelter::Chunk>::get) != owned().end());
+            SWELTER_ASSERT(chunk != nullptr);
+            SWELTER_ASSERT(std::ranges::find(frees(), chunk) == frees().end());
+            SWELTER_ASSERT(std::ranges::find(owned(), chunk, &std::unique_ptr<Swelter::Chunk>::get) != owned().end());
 
-            #ifdef HS_DEBUG_MODE
+            #ifdef SWELTER_DEBUG
                 std::memset(chunk->data,0xDD, CHUNK_SIZE);
             #endif
 

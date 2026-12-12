@@ -22,14 +22,14 @@ std::size_t matchedIndex(const Q& q, const Swelter::World& w, const Swelter::Arc
 // Query: data terms and access modes. T is a write, const T a read, With/Without neither
 TEST(Query, AccessModes)
 {
-    using MP::With;
-    using MP::Without;
+    using Swelter::With;
+    using Swelter::Without;
     using Swelter::CmpRegistry;
 
     Swelter::World w;
 
     auto q = w.query<Position, const Health, With<TPlayer>, Without<Name>>();
-    compileTimeAssertion(MP::is_same_v<decltype(q)::Data_t, MP::Typelist<Position, const Health>>);
+    static_assert(Swelter::detail::is_same_v<decltype(q)::Data_t, Swelter::detail::Typelist<Position, const Health>>);
 
     CHECK(q.getWrites().count() == 1 && q.getWrites().test(CmpRegistry::id<Position>()));
     CHECK(q.getReads().count() == 1 && q.getReads().test(CmpRegistry::id<Health>()));
@@ -42,15 +42,15 @@ TEST(Query, AccessModes)
 
     // Only filters: no data and no access
     auto q_filter = w.query<With<TPlayer>, Without<Name>>();
-    compileTimeAssertion(MP::is_same_v<decltype(q_filter)::Data_t, MP::Typelist<>>);
+    static_assert(Swelter::detail::is_same_v<decltype(q_filter)::Data_t, Swelter::detail::Typelist<>>);
     CHECK(q_filter.getReads().none() && q_filter.getWrites().none());
 }
 
 // Query: required terms, With and Without against several archetypes
 TEST(Query, Match)
 {
-    using MP::With;
-    using MP::Without;
+    using Swelter::With;
+    using Swelter::Without;
 
     Swelter::World w;
     const Swelter::Entity e_p = w.create(Position{ 1.f, 2.f });
@@ -135,7 +135,7 @@ TEST(Query, Match)
 // Query: each data term gets its own column, in the order of the query and not of the IDs
 TEST(Query, Columns)
 {
-    using MP::With;
+    using Swelter::With;
 
     Swelter::World w;
     const Swelter::Entity e0 = w.create(Position{ 1.f, 2.f }, Health{ 3.f }, Name{ "x" }, TPlayer{});
@@ -194,7 +194,7 @@ TEST(Query, Columns)
 // Query: the cache only looks at the archetypes created since the last update
 TEST(Query, Incremental)
 {
-    using MP::With;
+    using Swelter::With;
 
     Swelter::World w;
 
@@ -259,8 +259,8 @@ TEST(Query, Incremental)
 // Query::eachChunk: one call per non-empty chunk, with the entities and one span per data term in the order of the query
 TEST(Query, EachChunk)
 {
-    using MP::With;
-    using MP::Without;
+    using Swelter::With;
+    using Swelter::Without;
     using Swelter::Entity;
 
     // Basic: every entity is visited once, and the spans have the size of the chunk
@@ -289,9 +289,9 @@ TEST(Query, EachChunk)
         auto q = w.query<const Health, With<TPlayer>, Position>();
         std::size_t calls{ 0 };
         q.eachChunk([&](auto es, auto hp, auto pos) {
-            compileTimeAssertion(std::is_same_v<decltype(es), std::span<const Entity>>);
-            compileTimeAssertion(std::is_same_v<decltype(hp), std::span<const Health>>);
-            compileTimeAssertion(std::is_same_v<decltype(pos), std::span<Position>>);
+            static_assert(std::is_same_v<decltype(es), std::span<const Entity>>);
+            static_assert(std::is_same_v<decltype(hp), std::span<const Health>>);
+            static_assert(std::is_same_v<decltype(pos), std::span<Position>>);
             ++calls;
             });
         CHECK(calls == 1);
@@ -434,8 +434,8 @@ TEST(Query, EachChunk)
 // Query::each: one call per entity with references to its components, with or without the entity first
 TEST(Query, Each)
 {
-    using MP::With;
-    using MP::Without;
+    using Swelter::With;
+    using Swelter::Without;
     using Swelter::Entity;
 
     // Without entity: writes through the references are seen later with get
@@ -508,8 +508,8 @@ TEST(Query, Each)
         auto q = w.query<const Health, With<TPlayer>, Position>();
         std::size_t calls{ 0 };
         q.each([&](auto& h, auto& p) {
-            compileTimeAssertion(std::is_same_v<decltype(h), const Health&>);
-            compileTimeAssertion(std::is_same_v<decltype(p), Position&>);
+            static_assert(std::is_same_v<decltype(h), const Health&>);
+            static_assert(std::is_same_v<decltype(p), Position&>);
             ++calls;
             });
         CHECK(calls == 1);
@@ -605,7 +605,7 @@ TEST(Query, Each)
     // Swelter::Query<> q(w);
     // Swelter::Query<Position, Position> q(w); 
     // Swelter::Query<Position, const Position> q(w);
-    // Swelter::Query<Position, MP::Without<Position>> q(w);
+    // Swelter::Query<Position, Swelter::Without<Position>> q(w);
     // Swelter::Query<Position&> q(w);
     // Swelter::Query<TPlayer> q(w);
     // Swelter::Query<NonMove> q(w);
@@ -620,8 +620,8 @@ struct NeverUsed
 // Query: entities without components, With/Without of const types and Without of an unregistered component
 TEST(Query, EdgeCases)
 {
-    using MP::With;
-    using MP::Without;
+    using Swelter::With;
+    using Swelter::Without;
     using Swelter::Entity;
 
     // Entities without components live in the root, and a query with only Without visits them

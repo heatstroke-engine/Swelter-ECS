@@ -9,8 +9,8 @@
 #include <swelter/archetype.hpp>
 #include <swelter/world.hpp>
 #include <swelter/config.hpp>
-#include <typetraits.hpp>
-#include <warning.hpp>
+#include <swelter/detail/meta.hpp>
+#include <swelter/assert.hpp>
 #include <bitset>
 #include <vector>
 #include <array>
@@ -60,15 +60,15 @@ namespace Swelter
      * @warning The query keeps a pointer to its World: it must not be used after the World is destroyed.
      * @tparam Terms Query terms.
      */
-    template<typename... Terms> requires (Component<MP::base_t<Terms>> && ...)
+    template<typename... Terms> requires (Component<detail::base_t<Terms>> && ...)
     class Query
     {
-        compileTimeAssertion(MP::is_unique_v<MP::base_t<Terms>...>, "Query terms must be unique.");
-        compileTimeAssertion((!std::is_reference_v<Terms> && ...), "Reference is not a valid type.");
-        compileTimeAssertion((!MP::isSingleton_v<Terms> && ...), "Singleton<T> is not a query term: declare it in Schedule::add.");
-        compileTimeAssertion(( ( (MP::isWith_v<Terms> || MP::isWithout_v<Terms> || MP::isSingleton_v<Terms>) || !std::is_empty_v<MP::base_t<Terms>> ) && ... ), "Tag used as data term: use With<T>");
+        static_assert(detail::is_unique_v<detail::base_t<Terms>...>, "Query terms must be unique.");
+        static_assert((!std::is_reference_v<Terms> && ...), "Reference is not a valid type.");
+        static_assert((!detail::isSingleton_v<Terms> && ...), "Singleton<T> is not a query term: declare it in Schedule::add.");
+        static_assert(( ( (detail::isWith_v<Terms> || detail::isWithout_v<Terms> || detail::isSingleton_v<Terms>) || !std::is_empty_v<detail::base_t<Terms>> ) && ... ), "Tag used as data term: use With<T>");
         public:
-            using Data_t = MP::Filter_t<MP::IsFilterTerm,Terms...>; ///< Typelist with the data terms (`T` and `const T`), in the order they were written. E.g. `MP::Typelist<Position, const Velocity>`.
+            using Data_t = detail::Filter_t<detail::IsFilterTerm,Terms...>; ///< Typelist with the data terms (`T` and `const T`), in the order they were written. E.g. `detail::Typelist<Position, const Velocity>`.
 
             /**
              * @brief Builds the query and finds every archetype of @p world0 that matches it.
@@ -140,9 +140,9 @@ namespace Swelter
             template<typename F>
             void each(F&& f)
             {
-                compileTimeAssertion(sizeof...(Terms) > 0, "Query<>::each call in an empty query.");
+                static_assert(sizeof...(Terms) > 0, "Query<>::each call in an empty query.");
 
-               [&]<typename... Ts>(MP::Typelist<Ts...>) {
+               [&]<typename... Ts>(detail::Typelist<Ts...>) {
                     if constexpr (std::is_invocable_v<F&, const Entity&, Ts&...> || std::is_invocable_v<F&, Ts&...>)
                     {
                         eachChunk([&](std::span<const Entity> es, auto... spans){
@@ -151,7 +151,7 @@ namespace Swelter
                     }
                     else
                     {
-                        compileTimeAssertion(false, "each: the function must take (T&...) or (Entity, T&...), one reference per data term in the order of the query. Use const T& for const terms.");
+                        static_assert(false, "each: the function must take (T&...) or (Entity, T&...), one reference per data term in the order of the query. Use const T& for const terms.");
                     }
                 }(Data_t{});
             }
@@ -184,13 +184,13 @@ namespace Swelter
             template<typename F>
             void eachChunk(F&& f)
             {
-                compileTimeAssertion(sizeof...(Terms) > 0, "Query<>::eachChunk call in an empty query.");
+                static_assert(sizeof...(Terms) > 0, "Query<>::eachChunk call in an empty query.");
 
-                [&]<typename... Ts>(MP::Typelist<Ts...>) {
-                    compileTimeAssertion(std::is_invocable_v<F&, std::span<const Entity>, std::span<Ts>...>, "eachChunk: the function must take (span<const Entity>, span<T>...), one span per data term in the order of the query. Use span<const T> for const terms.");
+                [&]<typename... Ts>(detail::Typelist<Ts...>) {
+                    static_assert(std::is_invocable_v<F&, std::span<const Entity>, std::span<Ts>...>, "eachChunk: the function must take (span<const Entity>, span<T>...), one span per data term in the order of the query. Use span<const T> for const terms.");
                 }(Data_t{});
                 
-                #ifdef HS_DEBUG_MODE
+                #ifdef SWELTER_DEBUG
                 ++world->iterating;
                 #endif
 
@@ -202,22 +202,22 @@ namespace Swelter
                     for(std::size_t i{}; i < chunks.size(); ++i)
                     {
                         const std::uint32_t count = chunks[i].count;
-                        debugAssertion(count > 0);
+                        SWELTER_ASSERT(count > 0);
                         
                         std::span<const Entity> entities = m.arch->getEntities(i);
-                        [&]<typename... Ts>(MP::Typelist<Ts...>) {
+                        [&]<typename... Ts>(detail::Typelist<Ts...>) {
                             [&]<std::size_t... Is>(std::index_sequence<Is...>) {
                                 f(entities, std::span<Ts>(static_cast<Ts*>(m.arch->getColumn(i, m.columns[Is])), count) ...);
                             }(std::index_sequence_for<Ts...>{});
                         }(Data_t{});
                     }
                 }
-                #ifdef HS_DEBUG_MODE
+                #ifdef SWELTER_DEBUG
                 --world->iterating;
                 #endif
             }
 
-            #ifdef HS_DEBUG_MODE
+            #ifdef SWELTER_DEBUG
                 /**
                  * @brief Test only: looks for matches in the archetypes created since the last update.
                  *
@@ -247,7 +247,7 @@ namespace Swelter
                  */
                 const Archetype& debugMatchedArchetype(const std::size_t i) const noexcept
                 {
-                    debugAssertion(i < archetypes.size());
+                    SWELTER_ASSERT(i < archetypes.size());
 
                     return *archetypes[i].arch;
                 }
@@ -262,7 +262,7 @@ namespace Swelter
                  */
                 std::uint32_t debugColumn(const std::size_t i, const std::size_t k) const noexcept
                 {
-                    debugAssertion(i < archetypes.size() && k < Data_t::size());
+                    SWELTER_ASSERT(i < archetypes.size() && k < Data_t::size());
 
                     return archetypes[i].columns[k];
                 }
@@ -348,10 +348,10 @@ namespace Swelter
 
                             mach.arch = archetype;
                             std::size_t k {};
-                            [&]<typename... Ts>(MP::Typelist<Ts...>) {
+                            [&]<typename... Ts>(detail::Typelist<Ts...>) {
                             ([&]() {
                                 auto it = std::lower_bound(archetype->ids.begin(), archetype->ids.end(), CmpRegistry::id<Ts>());
-                                debugAssertion(it != archetype->ids.end() && *it == CmpRegistry::id<Ts>());
+                                SWELTER_ASSERT(it != archetype->ids.end() && *it == CmpRegistry::id<Ts>());
                                 auto indice = it - archetype->ids.begin();
                                 mach.columns[k++] = static_cast<std::uint32_t>(indice);
                             }(), ...);
@@ -375,16 +375,16 @@ namespace Swelter
             {
                 ([&]() {
 
-                    const CmpId_t term_id = CmpRegistry::id<MP::base_t<Terms>>();
+                    const CmpId_t term_id = CmpRegistry::id<detail::base_t<Terms>>();
 
-                    if constexpr (MP::isWithout_v<Terms>)
+                    if constexpr (detail::isWithout_v<Terms>)
                     {
                         excluded.set(term_id);
                     }
                     else
                     {
                         required.set(term_id);
-                        if constexpr (!MP::isWith_v<Terms>)
+                        if constexpr (!detail::isWith_v<Terms>)
                         {
                             if constexpr (std::is_const_v<Terms>)
                             {

@@ -28,7 +28,7 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 - Almacén aparte en el `World`, de tipo a objeto. La tupla en compilación del ECS del curso anterior choca con D-03, y un singleton como entidad gasta un arquetipo y un chunk.
 - Arena por bloques: lo que importa es que las direcciones sean estables, no la localidad en caché (un singleton se lee una vez por sistema y frame).
 - Registro propio y con contador `atomic`: no consume `MAX_COMPONENTS` y es seguro entre hilos, a diferencia de los otros registros.
-- Se pueden crear en cualquier momento (con un aviso en el Doxygen) y no se pueden quitar. Pedir uno que no existe es un `debugAssertion`.
+- Se pueden crear en cualquier momento (con un aviso en el Doxygen) y no se pueden quitar. Pedir uno que no existe es un `SWELTER_ASSERT`.
 - Los sistemas los declaran con `Singleton<const T>` / `Singleton<T>` en `add` y los reciben como parámetros después de los tres fijos, sin getter. `Query` no sabe nada de singletons.
 - Nombre: `Singleton`. Se descartaron *Resource* (chocará con los assets del motor 2D), *Context* (con los contextos gráficos) y *Climate* (no se entiende sin explicación).
 - No se especializa `Query` para recibir una `Typelist`: la plantilla principal la rechazaría y sería otra clase. Se usa `replace_t<Query, CmpTerms>` y `Query` no cambia.
@@ -74,7 +74,7 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 **Tiempo invertido:** ~? horas (a completar)
 
 ### Qué he hecho hoy
-- Tamaño de chunk configurable en compilación con `SWELTER_CHUNK_KB` (16 por defecto, potencia de 2 comprobada con `compileTimeAssertion`) y un ejecutable de benchmarks por tamaño (`hsecs_benchmarks`, `_32`, `_64`) con un `foreach` en CMake.
+- Tamaño de chunk configurable en compilación con `SWELTER_CHUNK_KB` (16 por defecto, potencia de 2 comprobada con `static_assert`) y un ejecutable de benchmarks por tamaño (`hsecs_benchmarks`, `_32`, `_64`) con un `foreach` en CMake.
 - `scripts/ab_benchmarks.ps1`: A/B intercalado entre N ejecutables, con cada test en su propio proceso, la mediana de repeticiones y de rondas, y un CSV con cada ronda.
 - Medidos los tres tamaños de chunk (5 rondas × 3 repeticiones, GCC). Con 1K solo cambia al cruzar un chunk; con 1M los chunks grandes iteran entre un 4 y un 7 % más rápido; los tests estructurales no notan el tamaño.
 - Descubierto que el CPU híbrido (8 P-cores y 12 E-cores) metía ruido en todas las mediciones. Afinidad a la CPU 2 en los dos scripts (`-Affinity 0x4`).
@@ -125,7 +125,7 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
   - `SWELTER_RESTRICT` y `forEachRow` en `each`: MSVC no vectorizaba porque no podía demostrar que las columnas no se solapan (motivo 1200).
   - Columnas e `in_source` guardados en la arista del bundle: `create` y `add` ya no buscan la columna de cada componente ni preguntan al registro por cada entidad.
   - Los registros y el pool, como estáticos locales de función (MSVC no acepta `constinit std::vector` en debug).
-  - `warning` pasa a llamarse `debugWarning`.
+  - `warning` pasa a llamarse `SWELTER_WARN`.
   - Quitada una variable muerta en `removeRow` (aviso de Clang).
 - Test nuevo `World.BundleEdgeColumns`. Los tests pasan con GCC (debug y release) y con MSVC (debug).
 - D-01 (implementación), D-05, D-07 y D-08 actualizadas.
@@ -292,7 +292,7 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
   - el constructor llama a `update()`;
   - `eachChunk` tiene una sola firma, con las entidades siempre;
   - `each` detecta si la función quiere la entidad, comprobando con referencias;
-  - una `debugAssertion` en vez de un `if` para los chunks vacíos.
+  - una `SWELTER_ASSERT` en vez de un `if` para los chunks vacíos.
 
 ### Problemas / bloqueos
 - Inclusión circular entre `world.hpp` y `query.hpp`. Además, `query()` devolvía `Query<>&`: una query vacía y una referencia a un temporal.
@@ -389,7 +389,7 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 - `BundleRegistry` en `registry.hpp`: un ID por combinación de tipos, con los IDs de componente ordenados una sola vez. `CmpId_t` sale de `CmpRegistry` al espacio de nombres.
 - `Archetype`: aristas (`Edge`, `BundleEdge`), constructor que recibe el bitset ya calculado y `removeRow` dividido en `removeRow` + `fillHole`.
 - Arreglos previos: `typeId` deja de ser `noexcept` y `MP::is_unique` se corrige (la recursión no comprobaba el resto del pack).
-- Quitadas las excepciones de todo el ECS: los `throw` del registro y de la tabla de entidades pasan a `debugAssertion`, y se quitan los `@throws` y los `#include <stdexcept>` (D-12). El sandbox compila y pasa con `-fno-exceptions`.
+- Quitadas las excepciones de todo el ECS: los `throw` del registro y de la tabla de entidades pasan a `SWELTER_ASSERT`, y se quitan los `@throws` y los `#include <stdexcept>` (D-12). El sandbox compila y pasa con `-fno-exceptions`.
 - Doxygen de todo lo nuevo (`World` completo, bundles, aristas, `is_unique`) y corregido el de `fillHole`.
 - Pruebas en el sandbox:
   - Grafo: camino frío, aristas de ida y vuelta, el orden de añadir no importa y los tags forman parte de la identidad.
@@ -441,7 +441,7 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 - Con solapes, "¿lo tenía antes?" se pregunta al origen, no al destino.
 - Una variable `static` local vive en cada instancia de la plantilla: para compartirla hay que normalizar los tipos antes de llegar a la función que la tiene.
 - Dos IDs con el mismo tipo base se confunden sin que el compilador avise; un `enum class` lo evitaría.
-- Las comas de los argumentos de plantilla rompen las macros: `debugAssertion((id<A, B>() == x))`.
+- Las comas de los argumentos de plantilla rompen las macros: `SWELTER_ASSERT((id<A, B>() == x))`.
 - `-fno-exceptions` no hace `noexcept` a nada: `noexcept` es parte del tipo y lo consultan los traits y la librería estándar.
 - `is_trivially_copyable` implica `is_trivially_destructible`, pero no al revés.
 
@@ -527,7 +527,7 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
   - `getColumn` (por posición y con plantilla) y `getEntities` (un `std::span` con las entidades del chunk).
   - `removeRow` con la política b: destruye los componentes de la fila, mueve la última fila del último chunk al hueco (`memcpy` para triviales, `move_construct` y `destroy` para el resto), devuelve el chunk al pool si se vacía y devuelve la entidad movida (`std::optional<Entity>`).
   - Destructor: destruye los componentes no triviales de todas las filas vivas y devuelve todos los chunks al pool.
-- Límite de `MAX_COMPONENTS` (256) en el registro, que lanza `std::length_error` si se supera. `runTimeAssertion` devuelve `bool` y sigue evaluando la expresión en release.
+- Límite de `MAX_COMPONENTS` (256) en el registro, que lanza `std::length_error` si se supera. `SWELTER_RUN_TIME_ASSERT` devuelve `bool` y sigue evaluando la expresión en release.
 - `Entity` provisional de 64 bits hasta la #15.
 - Pruebas en el sandbox: layout del ejemplo calculado a mano (816 filas, columnas en 6528 y 13056), llenar y desbordar chunks, columna de entidades, columnas alineadas, escritura y lectura, los cuatro casos de `removeRow` con un `std::string` y un componente con contador de instancias que comprueba que `removeRow` no pierde ni duplica objetos y que el destructor los destruye todos y devuelve los chunks al pool.
 
@@ -586,7 +586,7 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 ### Problemas / bloqueos
 - `Chunk(const Chunk&&)` no es el constructor de copia sino uno de movimiento con `const`; la copia quedaba prohibida solo por una regla implícita. Corregido con las cuatro firmas canónicas borradas.
 - `sizeof(Chunk)` no se puede comprobar dentro del struct porque ahí el tipo aún es incompleto.
-- Los `memset` de depuración se ejecutaban también en release; ahora van dentro de `#ifdef HS_DEBUG_MODE`.
+- Los `memset` de depuración se ejecutaban también en release; ahora van dentro de `#ifdef SWELTER_DEBUG`.
 - La prueba de solapamiento dependía del orden en que el heap devuelve las direcciones, y la primera corrección restaba enteros sin signo, que dan la vuelta y hacían que la prueba no pudiera fallar. Corregida con `std::max(a, b) - std::min(a, b)` sobre `std::uintptr_t`.
 - El build de release falla en `hsecs_benchmarks` porque su caché conserva los benchmarks en ON; se mira en la #20.
 
@@ -803,7 +803,7 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 **Tiempo invertido:** 4h
 
 ### Qué he hecho hoy
-- Las entidades pasan de `std::vector` a `SlotMap<Entity>`. Toda la API pública del manager trabaja con `Key` en lugar de `Entity&`: `createEntity()` devuelve la key, y `removeEntity`, `addComponent/s`, `removeComponent/s`, `addTag/s`, `removeTag/s` y `getComponent` la reciben. Comprueban con `debugAssertion` que la key es válida, y `removeEntity` y `SlotMap::erase` avisan con un `warning` si reciben una key inválida.
+- Las entidades pasan de `std::vector` a `SlotMap<Entity>`. Toda la API pública del manager trabaja con `Key` en lugar de `Entity&`: `createEntity()` devuelve la key, y `removeEntity`, `addComponent/s`, `removeComponent/s`, `addTag/s`, `removeTag/s` y `getComponent` la reciben. Comprueban con `SWELTER_ASSERT` que la key es válida, y `removeEntity` y `SlotMap::erase` avisan con un `warning` si reciben una key inválida.
 - `Key` tiene `operator== = default`, necesario para buscarla y borrarla de las cachés con `std::erase`.
 - Terminado `foreach<SYS>(func)`: recorre las keys de la caché del sistema y llama a `func(Key, CMPs&...)` con los componentes de la firma en el orden de `SCMPs`. Desempaqueta la `Typelist` de la firma en `foreach_impl` y accede a los componentes con un `getComponent` privado que no vuelve a buscar la entidad. Comprueba con un assert que la caché corresponde a la firma del sistema.
 - Las cachés se mantienen actualizadas en todos los cambios estructurales:
@@ -840,7 +840,7 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 
 ### Qué he hecho hoy
 - Reorganizado el proyecto en módulos: `code/utils` (log y asserts), `code/mp` (metaprogramación) y `code/ecs` (el ECS). En CMake hay un target por módulo (`hs_utils` estático, `hs_mp` y `hs_ecs` de solo cabeceras), enlazados como `ecs → mp → utils`, de modo que cada módulo solo ve los includes de los módulos de los que depende.
-- Añadido `registerSystem<SYS>()`: los sistemas declaran su firma con `using SCMPs = MP::Typelist<...>` y `using STAGs = MP::Typelist<...>`, y el manager calcula las máscaras en compilación. Con `compileTimeAssertion` se comprueba que todos los componentes y tags de la firma existen en el manager (`Typelist::includes`).
+- Añadido `registerSystem<SYS>()`: los sistemas declaran su firma con `using SCMPs = MP::Typelist<...>` y `using STAGs = MP::Typelist<...>`, y el manager calcula las máscaras en compilación. Con `static_assert` se comprueba que todos los componentes y tags de la firma existen en el manager (`Typelist::includes`).
 - Cachés de sistema (`SystemCache`): guardan la firma y la lista de entidades que la cumplen. Si ya existe una caché con la misma firma (comparando por igualdad), se reutiliza. Si no, se crea y se rellena con las entidades que ya existen.
 - Empezado el `foreach<SYS>(lambda)`, que obtiene la caché del sistema.
 - El `SlotMap` pasa de `std::array` a `std::vector` y crece al llenarse (`resize()` duplica la capacidad y enlaza los slots nuevos a la freelist). Al revisarlo he corregido varios bugs:
@@ -885,7 +885,7 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 ### Qué he hecho hoy
 - Creado un sistema de log (`log.hpp`/`log.cpp`): `Log::printTrace` imprime el mensaje junto al fichero, la línea, la columna y la función de la llamada con `std::source_location`, y `Log::printNoTrace` imprime solo el mensaje.
 - `Log::initialize()` redirige `std::clog` a un fichero por ejecución, `log/execution/<dd-mm-aaaa-HHh-MMm-SSs>_log.txt`. Crea la carpeta si no existe y, si no puede abrir el fichero, avisa por `std::cerr` y deja `clog` en la terminal. Al cerrar el programa, el destructor restaura el buffer original de `clog`.
-- `runTimeAssertion`/`debugAssertion` aceptan un mensaje opcional y muestran la expresión que ha fallado. `warning()` también acepta un mensaje opcional. Ambos usan `std::source_location` como parámetro por defecto, así que la traza apunta a la línea donde se llama a la macro y no a `warning.cpp`.
+- `SWELTER_RUN_TIME_ASSERT`/`SWELTER_ASSERT` aceptan un mensaje opcional y muestran la expresión que ha fallado. `warning()` también acepta un mensaje opcional. Ambos usan `std::source_location` como parámetro por defecto, así que la traza apunta a la línea donde se llama a la macro y no a `warning.cpp`.
 - Corregidas llamadas a los asserts: faltaba una coma en `slotmap.hpp` y un paréntesis mal cerrado en `ecs.hpp` hacía que el mensaje se descartara sin error.
 - Añadido `#include <cstdint>` en `slotmap.hpp`: usaba `std::uint32_t` y solo compilaba porque le llegaba indirectamente desde otra cabecera.
 - `log/execution` añadido al `.gitignore`.
@@ -922,7 +922,7 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 - `Entity` declara `friend class EntityManager` y deja privados sus `addComponent`/`removeComponent`/`addTag`/`removeTag`: solo el manager puede modificar las máscaras, así no se desincronizan del slotmap.
 - Añadido `getComponent<CMP>(e)`, que devuelve una referencia al componente de la entidad, con una sobrecarga `const` del manager que devuelve `const CMP&`. Ambas reciben `const Entity&`.
 - Añadidas las sobrecargas `const` de `ComponentStorage::getStorage<CMP>()` y `SlotMap::operator[]` para soportar el `getComponent` const.
-- Corregido `addTags`/`removeTags`: el fold `(debugAssertion(...), ...)` no compilaba en release, porque la macro expandía a `static_cast<void>(0)` sin el pack. Ahora delegan en `addTag<TAGs>(e)`/`removeTag<TAGs>(e)`, que ya llevan el assert.
+- Corregido `addTags`/`removeTags`: el fold `(SWELTER_ASSERT(...), ...)` no compilaba en release, porque la macro expandía a `static_cast<void>(0)` sin el pack. Ahora delegan en `addTag<TAGs>(e)`/`removeTag<TAGs>(e)`, que ya llevan el assert.
 
 ### Decisiones de diseño
 - `getComponent` recibe la entidad como `const` en ambas sobrecargas: la entidad solo guarda la máscara y la clave, y el componente vive en el storage del manager. La constness del componente devuelto la decide el manager, no la entidad.

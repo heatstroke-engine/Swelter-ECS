@@ -10,7 +10,7 @@
 #include <swelter/archetype.hpp>
 #include <swelter/entity_table.hpp>
 #include <swelter/singletonarena.hpp>
-#include <typetraits.hpp>
+#include <swelter/detail/meta.hpp>
 #include <algorithm>
 #include <iterator>
 #include <vector>
@@ -22,7 +22,7 @@
 namespace Swelter
 {
     // Forward declaration: World::query returns a Query, and Query reads the archetypes of the World (query.hpp)
-    template<typename... Terms> requires (Component<MP::base_t<Terms>> && ...)
+    template<typename... Terms> requires (Component<detail::base_t<Terms>> && ...)
     class Query;
 
 	class CommandBuffer;
@@ -48,7 +48,7 @@ namespace Swelter
      */
     class World
     {
-        template<typename... Terms> requires (Component<MP::base_t<Terms>> && ...) friend class Query;
+        template<typename... Terms> requires (Component<detail::base_t<Terms>> && ...) friend class Query;
 
         friend class CommandBuffer;
 
@@ -88,15 +88,15 @@ namespace Swelter
                 requires (Component<std::remove_cvref_t<Ts>> && ...)
             Entity create(Ts&&... values)
             {
-                #ifdef HS_DEBUG_MODE
-                debugAssertion(iterating == 0, "Structural change while iterating: use a CommandBuffer");
+                #ifdef SWELTER_DEBUG
+                SWELTER_ASSERT(iterating == 0, "Structural change while iterating: use a CommandBuffer");
                 #endif
-                compileTimeAssertion(MP::is_unique_v<std::remove_cvref_t<Ts>...>);
+                static_assert(detail::is_unique_v<std::remove_cvref_t<Ts>...>);
 
                 Entity new_e = table.reserve();
 
                 const BundleEdge& edge = bundleAddEdge(ROOT_ARCHETYPE, BundleRegistry::id<Ts...>());
-                debugAssertion(edge.columns.size() == sizeof...(Ts));
+                SWELTER_ASSERT(edge.columns.size() == sizeof...(Ts));
 
                 const ArchetypeId_t dst = edge.target;
                 [[maybe_unused]] const std::uint32_t* columns = edge.columns.data();
@@ -124,16 +124,16 @@ namespace Swelter
              * moved entity is updated. The index is released with the next generation,
              * so old copies of @p e are no longer valid().
              * @param e Entity to destroy.
-             * @pre @p e is alive. Otherwise it is reported by runTimeAssertion and nothing is done.
+             * @pre @p e is alive. Otherwise it is reported by SWELTER_RUN_TIME_ASSERT and nothing is done.
              * @warning References returned by get() for other entities of the same archetype can stop being valid.
              */
             void destroy(const Entity& e)
             {
-                #ifdef HS_DEBUG_MODE
-                debugAssertion(iterating == 0, "Structural change while iterating: use a CommandBuffer");
+                #ifdef SWELTER_DEBUG
+                SWELTER_ASSERT(iterating == 0, "Structural change while iterating: use a CommandBuffer");
                 #endif
 
-                if(runTimeAssertion(table.isAlive(e)))
+                if(SWELTER_RUN_TIME_ASSERT(table.isAlive(e)))
                 {
                     if(table.isPlaced(e))
                     {
@@ -180,11 +180,11 @@ namespace Swelter
             template<Component T>
             T& get(const Entity& e)
             {
-                compileTimeAssertion(!std::is_empty_v<T>);
-                debugAssertion(table.isAlive(e));
+                static_assert(!std::is_empty_v<T>);
+                SWELTER_ASSERT(table.isAlive(e));
 
                 EntityLocation loc = table.location(e);
-                debugAssertion(loc.archetype != INVALID_ARCHETYPE);
+                SWELTER_ASSERT(loc.archetype != INVALID_ARCHETYPE);
 
                 Archetype* arch = archetypes[loc.archetype].get();
 
@@ -198,11 +198,11 @@ namespace Swelter
             template<Component T>
             const T& get(const Entity& e) const
             {
-                compileTimeAssertion(!std::is_empty_v<T>);
-                debugAssertion(table.isAlive(e));
+                static_assert(!std::is_empty_v<T>);
+                SWELTER_ASSERT(table.isAlive(e));
 
                 EntityLocation loc = table.location(e);
-                debugAssertion(loc.archetype != INVALID_ARCHETYPE);
+                SWELTER_ASSERT(loc.archetype != INVALID_ARCHETYPE);
 
                 Archetype* arch = archetypes[loc.archetype].get();
                 
@@ -221,10 +221,10 @@ namespace Swelter
             template<Component T>
             bool has(const Entity& e) const
             {
-                debugAssertion(table.isAlive(e));
+                SWELTER_ASSERT(table.isAlive(e));
 
                 EntityLocation loc = table.location(e);
-                debugAssertion(loc.archetype != INVALID_ARCHETYPE);
+                SWELTER_ASSERT(loc.archetype != INVALID_ARCHETYPE);
 
                 Archetype* arch = archetypes[loc.archetype].get();
 
@@ -252,12 +252,12 @@ namespace Swelter
             template<typename... Ts> requires (sizeof...(Ts) > 0 && (Component<std::remove_cvref_t<Ts>> && ...))
             void add(const Entity e, Ts&&... values)
             {
-                #ifdef HS_DEBUG_MODE
-                debugAssertion(iterating == 0, "Structural change while iterating: use a CommandBuffer");
+                #ifdef SWELTER_DEBUG
+                SWELTER_ASSERT(iterating == 0, "Structural change while iterating: use a CommandBuffer");
                 #endif
 
-                compileTimeAssertion(MP::is_unique_v<std::remove_cvref_t<Ts>...>);
-                debugAssertion(isLive(e));
+                static_assert(detail::is_unique_v<std::remove_cvref_t<Ts>...>);
+                SWELTER_ASSERT(isLive(e));
 
                 const EntityLocation e_loc = table.location(e);
                 const ArchetypeId_t src = e_loc.archetype;
@@ -265,7 +265,7 @@ namespace Swelter
                 // The edge knows, for each argument, its column in the destination and whether
                 // the source already had it (BundleEdge::columns and BundleEdge::in_source)
                 const BundleEdge& edge = bundleAddEdge(src, BundleRegistry::id<Ts...>());
-                debugAssertion(edge.columns.size() == sizeof...(Ts) && edge.in_source.size() == sizeof...(Ts));
+                SWELTER_ASSERT(edge.columns.size() == sizeof...(Ts) && edge.in_source.size() == sizeof...(Ts));
 
                 const ArchetypeId_t dst = edge.target;
                 const std::uint32_t* columns = edge.columns.data();
@@ -290,7 +290,7 @@ namespace Swelter
                             }
                             else
                             {
-                                debugAssertion(static_cast<const void*>(p) != static_cast<const void*>(std::addressof(values)));
+                                SWELTER_ASSERT(static_cast<const void*>(p) != static_cast<const void*>(std::addressof(values)));
                                 std::destroy_at(p);
                                 std::construct_at(p, std::forward<Ts>(values));
                             }
@@ -319,12 +319,12 @@ namespace Swelter
             template<typename... Ts> requires (sizeof...(Ts) > 0 && (Component<std::remove_cvref_t<Ts>> && ...))
             void remove(const Entity e)
             {
-                #ifdef HS_DEBUG_MODE
-                debugAssertion(iterating == 0, "Structural change while iterating: use a CommandBuffer");
+                #ifdef SWELTER_DEBUG
+                SWELTER_ASSERT(iterating == 0, "Structural change while iterating: use a CommandBuffer");
                 #endif
 
-                compileTimeAssertion(MP::is_unique_v<std::remove_cvref_t<Ts>...>);
-                debugAssertion(isLive(e));
+                static_assert(detail::is_unique_v<std::remove_cvref_t<Ts>...>);
+                SWELTER_ASSERT(isLive(e));
 
                 moveWithoutBundle(e, BundleRegistry::id<Ts...>());
             }
@@ -370,7 +370,7 @@ namespace Swelter
             {
                 using U = std::remove_cvref_t<T>;
                 SingletonId_t id = SingletonRegistry::id<U>();
-                debugAssertion(id >= singletons.size() || singletons[id] == nullptr, "Singleton already registered.");
+                SWELTER_ASSERT(id >= singletons.size() || singletons[id] == nullptr, "Singleton already registered.");
 
                 singletons.resize(SingletonRegistry::count());
 
@@ -396,7 +396,7 @@ namespace Swelter
             {
                 using U = std::remove_cvref_t<T>;
                 SingletonId_t id = SingletonRegistry::id<U>();
-                debugAssertion(id < singletons.size() && singletons[id] != nullptr, "Trying to get non registered singleton.");
+                SWELTER_ASSERT(id < singletons.size() && singletons[id] != nullptr, "Trying to get non registered singleton.");
 
                 return *static_cast<U*>(singletons[id]);
             }
@@ -413,12 +413,12 @@ namespace Swelter
             {
                 using U = std::remove_cvref_t<T>;
                 SingletonId_t id = SingletonRegistry::id<U>();
-                debugAssertion(id < singletons.size() && singletons[id] != nullptr, "Trying to get non registered singleton.");
+                SWELTER_ASSERT(id < singletons.size() && singletons[id] != nullptr, "Trying to get non registered singleton.");
 
                 return *static_cast<U*>(singletons[id]);
             }
 
-            #ifdef HS_DEBUG_MODE
+            #ifdef SWELTER_DEBUG
                 /**
                  * @brief Test only: number of archetypes, including the root one.
                  *
@@ -512,7 +512,7 @@ namespace Swelter
 
         private:
             
-            #ifdef HS_DEBUG_MODE
+            #ifdef SWELTER_DEBUG
                 std::atomic<std::uint16_t> iterating{0}; ///< Active query iterations. Structural changes assert this is 0.
             #endif
             
@@ -542,7 +542,7 @@ namespace Swelter
              */
             EntityLocation materializeEntity(const Entity e, const BundleId_t b_id)
             {
-                debugAssertion(table.isAlive(e) && !table.isPlaced(e));
+                SWELTER_ASSERT(table.isAlive(e) && !table.isPlaced(e));
 
                 const ArchetypeId_t destination = archetypeWithBundle(ROOT_ARCHETYPE, b_id);
 
@@ -560,7 +560,7 @@ namespace Swelter
              */
             RowLocation placeEntity(const Entity e, const ArchetypeId_t dst)
             {
-                debugAssertion(table.isAlive(e) && !table.isPlaced(e));
+                SWELTER_ASSERT(table.isAlive(e) && !table.isPlaced(e));
 
                 const RowLocation loc = archetypes[dst]->addRow(e);
                 table.place(e, dst, loc);
@@ -612,7 +612,7 @@ namespace Swelter
 
                 if(dst == src)
                 {
-                    debugWarning("Removing non present/s CMP/s");
+                    SWELTER_WARN("Removing non present/s CMP/s");
                 }
                 else
                 {
@@ -643,9 +643,9 @@ namespace Swelter
              */
             RowLocation moveEntity(const Entity e, const ArchetypeId_t dst)
             {
-                debugAssertion(table.isAlive(e));
+                SWELTER_ASSERT(table.isAlive(e));
                 EntityLocation src_loc = table.location(e);
-                debugAssertion(dst != src_loc.archetype);
+                SWELTER_ASSERT(dst != src_loc.archetype);
 
                 RowLocation dst_loc = archetypes[dst]->addRow(e);
 
@@ -747,7 +747,7 @@ namespace Swelter
              */
             ArchetypeId_t archetypeWith(const ArchetypeId_t src, const CmpId_t id)
             {
-                debugAssertion(src < archetypes.size());
+                SWELTER_ASSERT(src < archetypes.size());
                 
                 ArchetypeId_t dst = INVALID_ARCHETYPE;
 
@@ -788,7 +788,7 @@ namespace Swelter
              */
             ArchetypeId_t archetypeWithout(const ArchetypeId_t src, const CmpId_t id)
             {
-                debugAssertion(src < archetypes.size());
+                SWELTER_ASSERT(src < archetypes.size());
                 
                 ArchetypeId_t dst = INVALID_ARCHETYPE;
 
@@ -851,7 +851,7 @@ namespace Swelter
              */
             const BundleEdge& bundleAddEdge(const ArchetypeId_t src, const BundleId_t id)
             {
-                debugAssertion(src < archetypes.size());
+                SWELTER_ASSERT(src < archetypes.size());
 
                 Archetype* src_arch = archetypes[src].get();
                 std::vector<BundleEdge>& add = src_arch->bundle_add_edges;
@@ -899,7 +899,7 @@ namespace Swelter
              */
             ArchetypeId_t archetypeWithoutBundle(const ArchetypeId_t src, const BundleId_t id)
             {
-                debugAssertion(src < archetypes.size());
+                SWELTER_ASSERT(src < archetypes.size());
                 
                 ArchetypeId_t dst = INVALID_ARCHETYPE;
 

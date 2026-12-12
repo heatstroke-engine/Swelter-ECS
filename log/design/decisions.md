@@ -109,12 +109,13 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
     - **Donde pierde:** los cambios estructurales de un componente suelto (`ADDREMOVECMP` ×3,82 / ×3,40, `ERASECMP` ×1,92 / ×2,70). `GETCMP` queda empatado con EnTT con GCC (×1,01; sin afinidad salía ×1,19). Mover una fila de arquetipo copia todas sus columnas; en un sparse set solo se toca el pool de ese componente. Es el coste conocido de D-02, que mitigan los bundles (D-07) y los command buffers (D-09).
     - Variantes: `each` frente a `eachChunk` y `each` frente a `Schedule` quedan en ×0,98–1,03 con GCC. Ninguna de las dos capas cuesta nada.
   - **Cambios en el ECS durante la #20:** `restrict` en `each` (D-08) y columnas e `in_source` guardados en la arista del bundle (D-07).
-  - **Sin hacer en esta issue (pasa a otra):**
+  - **Sin hacer en esta issue.** Al cerrar la fase 2 (2026-12-12), lo que queda pasa a **pendientes de medición**: no bloquea la fase 3 y se retomará al terminarla si hay tiempo. Algunos, como el coste del `Schedule` con MSVC, conviene medirlos después de todos modos, porque el `Schedule` cambiará con el job system.
     - comparar tamaños de chunk de 16, 32 y 64 KB (D-05) — **hecho el 2026-12-11**, ver D-05;
     - el benchmark de *4K aliasing* (D-05), empezando por la sospecha de abajo: con 1M, MSVC y clang-cl son más lentos que GCC al iterar, también en EnTT, aunque Clang vectoriza como GCC y con 1K va casi a la par. **La sospecha resultó ser ruido** del CPU híbrido (ver más abajo): fijado a un P-core, Clang llega con 1M a lo mismo que GCC;
     - probar `--benchmark_enable_random_interleaving`;
     - el A/B de `in_source`;
-    - y averiguar por qué `GAMESCENARIO_SCHEDULE` es un 31 % más lento que `each` solo con MSVC (con GCC y Clang van iguales).
+    - averiguar por qué `GAMESCENARIO_SCHEDULE` es un 27–31 % más lento que `each` solo con MSVC (con GCC y Clang van iguales);
+    - y por qué las variantes `_CHUNK` son ×1,4–1,9 más lentas que `each` con Clang (probablemente el bucle escrito a mano sin `restrict`, D-08).
 - **Compiladores (2026-12-09, #20):** las mediciones oficiales se hacen con **GCC**, el mismo compilador que las del dummy. MSVC (preset `bench-msvc`) y Clang (clang-cl, preset `bench-clang`) se miden aparte, y cada uno se compara siempre con EnTT compilado con el mismo compilador: mezclar compiladores en una tabla no es una comparación válida. Con el mismo código, fijado a un P-core (2026-12-11) y frente a EnTT, Swelter gana con 1M en 14 de 21 tests con GCC, en 16 con MSVC y en 15 con Clang (lo mismo que sin afinidad). Las ventajas grandes (con 1M: `GAMESCENARIO` ×0,31–0,41, `ITERATETWOCMPS` ×0,41–0,67, `CREATE5CMPS` ×0,30–0,31, `CREATEWITH5CMPS` ×0,20–0,22, `DESTROYENTITIESCACHED` ×0,12–0,14) y las desventajas (`ADDREMOVECMP` ×2,1–3,4, `GETCMP` ×1,0–1,25) se repiten con los tres compiladores, así que son del diseño y no de un compilador. Cada JSON guarda su compilador (`AddCustomContext`) y el informe lo muestra.
 - **Variación entre ejecuciones en los tests estructurales (2026-12-09, #20):** dentro de una ejecución el coeficiente de variación es bajo (< 2 %), pero entre dos ejecuciones completas del mismo binario un test estructural puede cambiar hasta ×2. Por ejemplo, GCC `DESTROYENTITIES` con 1M dio 11,5 ms en la ejecución completa y 6,0 ms aislado, con el asm de `World::destroy` idéntico. La hipótesis es que depende del estado que dejan los tests anteriores en el mismo proceso: el `ChunkPool` global, que reutiliza los chunks en orden LIFO, y el heap. Los tests de iteración no se ven afectados. **Consecuencia:** para medir el efecto de un cambio concreto se usa un A/B intercalado (cada test en su propio proceso, alternando las dos versiones), no la diferencia entre dos ejecuciones completas. Queda pendiente probar `--benchmark_enable_random_interleaving` de Google Benchmark para las ejecuciones completas.
 - **CPU híbrido: los benchmarks se fijan a un P-core (2026-12-11):**
@@ -374,7 +375,7 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
     - Los `span` se construyen expandiendo a la vez los tipos de datos y un `index_sequence`, no con un contador. Los argumentos de una función se evalúan en un orden no especificado, así que un `k++` podría cruzar las columnas.
     - El `const` del término pasa al `span` (`span<const T>`), y así el modo de lectura se cumple al compilar.
     - Se descartó aceptar también la firma sin entidades: dos firmas son ambiguas con lambdas genéricas y duplican la construcción de los `span`. `eachChunk` es la base de la fase 3.
-    - Los arquetipos vacíos no tienen chunks y se saltan solos. Un chunk vacío no puede existir, porque `fillHole` devuelve al pool el último chunk cuando se vacía, así que basta una `debugAssertion(count > 0)` en vez de un `if`.
+    - Los arquetipos vacíos no tienen chunks y se saltan solos. Un chunk vacío no puede existir, porque `fillHole` devuelve al pool el último chunk cuando se vacía, así que basta una `SWELTER_ASSERT(count > 0)` en vez de un `if`.
     - Si la función no encaja con la firma, hay una aserción con un mensaje que explica qué firma se espera.
   - **`each` va encima de `eachChunk`:**
     - Acepta `f(T&...)` y `f(Entity, T&...)` y decide al compilar con `is_invocable` sobre **referencias** (`Ts&...`, `const Entity&`). Preguntar con valores hacía que nunca se eligiera la rama con entidad cuando la función recibía referencias.
@@ -455,7 +456,7 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
     - `discard()` destruye los valores pendientes y libera los IDs reservados por `create` que sigan vivos (una entidad reservada pudo destruirse antes con `World::destroy`).
     - El destructor llama a `discard()` y avisa si quedaban comandos.
     - Se puede mover y no copiar. Los bloques no se mueven, así que las direcciones de los valores siguen siendo válidas. El origen queda vacío, ligado al mismo mundo y reutilizable. Asignar sobre un buffer con comandos pendientes los descarta con un aviso.
-  - **Protección durante la iteración:** `World` tiene un contador `std::atomic<std::uint16_t> iterating{0}`, solo en `HS_DEBUG_MODE` (atómico ya pensando en la fase 3). `Query::eachChunk` lo incrementa mientras recorre; los cambios estructurales de `World` y `CommandBuffer::apply()` comprueban que vale 0 con `debugAssertion`.
+  - **Protección durante la iteración:** `World` tiene un contador `std::atomic<std::uint16_t> iterating{0}`, solo en `HS_DEBUG_MODE` (atómico ya pensando en la fase 3). `Query::eachChunk` lo incrementa mientras recorre; los cambios estructurales de `World` y `CommandBuffer::apply()` comprueban que vale 0 con `SWELTER_ASSERT`.
   - **Sin hacer en esta issue:**
     - el usuario crea y aplica el buffer a mano; un buffer por sistema y los puntos de sincronización llegan con los sistemas y D-10;
     - la clave de ordenación (*sort key*) para el determinismo con varios hilos queda para la fase 3;
@@ -497,7 +498,7 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - **Excepciones con garantía básica:** sin fugas, pero el mundo puede quedar a medias. Poco útil en un juego: no hay nada razonable que hacer después.
   - **Sin excepciones** (práctica habitual en motores de videojuegos): los errores de programación se comprueban con aserciones en debug, y los fallos irrecuperables, como quedarse sin memoria, terminan el programa.
 - **Decisión:**
-  - **Sin excepciones.** Ningún header del ECS lanza ni captura excepciones. Lo que antes era un `throw` (límite de `MAX_COMPONENTS` en el registro, índices de entidad agotados) es ahora un `debugAssertion` y una precondición documentada (`@pre ... checked only in debug`). Se puede compilar con `-fno-exceptions` (comprobado con el sandbox); activar el flag en CMake queda pendiente.
+  - **Sin excepciones.** Ningún header del ECS lanza ni captura excepciones. Lo que antes era un `throw` (límite de `MAX_COMPONENTS` en el registro, índices de entidad agotados) es ahora un `SWELTER_ASSERT` y una precondición documentada (`@pre ... checked only in debug`). Se puede compilar con `-fno-exceptions` (comprobado con el sandbox). Activado en CMake el 2026-12-12 para todos los targets del proyecto: `-fno-exceptions` con GCC, y con MSVC y clang-cl se quita `/EHsc` y se añaden `/EHs-c-` y `_HAS_EXCEPTIONS=0`. Google Benchmark se compila también sin excepciones (`BENCHMARK_ENABLE_EXCEPTIONS OFF`), y EnTT funciona igual sin ellas, así que la comparación de D-01 sigue usando los mismos flags en los dos ECS.
   - **En release no se comprueba nada:** si falla, el programa termina o el comportamiento es indefinido. Superar `MAX_COMPONENTS` termina en `std::bitset::set` (la librería estándar lanza `out_of_range` y, sin manejador, el programa termina). Agotar los 2^32 índices no se comprueba, pero no es un caso realista.
   - **`noexcept` solo donde tiene efecto o deja claro un contrato,** no en todas las funciones:
     - `-fno-exceptions` **no** hace que las funciones sean `noexcept`. Cambia la generación de código, pero `noexcept(f())`, `std::is_nothrow_move_constructible_v` y `std::move_if_noexcept` siguen dando lo mismo.
@@ -599,14 +600,14 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - **Creación y vida:**
     - solo al iniciar, antes del primer `run`, o en cualquier momento (directamente en `World` o con el `CommandBuffer`);
     - si se pueden quitar o viven lo mismo que el `World`.
-  - **Si se pide uno que no existe:** `debugAssertion` (D-12), o devolver un puntero nulo para los opcionales.
+  - **Si se pide uno que no existe:** `SWELTER_ASSERT` (D-12), o devolver un puntero nulo para los opcionales.
 - **Decisión:**
   - **c) Almacén aparte en el `World`**, de tipo a objeto. a) choca con D-03, y b) gasta un arquetipo y un chunk en cada singleton.
   - **Memoria: una arena propia por bloques.** Las direcciones son estables, así que una referencia a un singleton sigue siendo válida aunque se creen otros.
   - **Registro de IDs propio**, separado del de componentes: no consume `MAX_COMPONENTS` ni hace crecer los bitsets de arquetipo, y el almacén se indexa directamente por ID.
   - **Se pueden crear en cualquier momento.** El Doxygen avisa de que crearlos mientras se ejecutan los sistemas es responsabilidad de quien usa la API.
   - **No se pueden quitar:** viven hasta que se destruye el `World`. Una arena no libera huecos sueltos, y quitarlos dejaría referencias colgando en los sistemas.
-  - **Pedir uno que no existe es un error de programación:** `debugAssertion` (D-12), sin variante que devuelva un puntero nulo. Si se pide uno que no existe, casi seguro que se olvidó crearlo.
+  - **Pedir uno que no existe es un error de programación:** `SWELTER_ASSERT` (D-12), sin variante que devuelva un puntero nulo. Si se pide uno que no existe, casi seguro que se olvidó crearlo.
   - **Cómo los pide un sistema: ii) declarados en los términos de `add`, con un envoltorio `Singleton<T>`, y recibidos como parámetros del sistema** (2026-12-12):
     ```cpp
     schedule.add<CPhysics, const CInput, Singleton<const Time>, Singleton<const Input>>("movement",
@@ -626,7 +627,7 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - **Comprobaciones al compilar**, porque los términos se conocen en ese momento:
     - la firma, con la misma aserción `is_invocable` de `add` (D-13), que ahora incluye una referencia por singleton. Pedir `Time&` de uno declarado `Singleton<const Time>` no compila: no se puede enlazar un `const Time` a un `Time&`;
     - declarar el mismo singleton dos veces (`Singleton<Time>` y `Singleton<const Time>`).
-  - **Comprobación en ejecución:** que cada singleton declarado exista cuando se ejecuta el sistema (`debugAssertion`). Puede crearse después de registrar el sistema, así que el nodo no lo busca al construirse sino en cada `run()`, en la tabla del `World` (O(1)).
+  - **Comprobación en ejecución:** que cada singleton declarado exista cuando se ejecuta el sistema (`SWELTER_ASSERT`). Puede crearse después de registrar el sistema, así que el nodo no lo busca al construirse sino en cada `run()`, en la tabla del `World` (O(1)).
 - **Consecuencias:**
   - `Query` no sabe nada de singletons: `SystemNode` separa los términos de `add` en los de componentes, con los que crea la query, y los `Singleton<>`, que busca en el `World` y pasa al sistema.
   - Un sistema sin términos de componentes (como `"time"`) sigue recibiendo un primer parámetro, que es una query vacía: no busca arquetipos, y `each` y `eachChunk` no compilan. Hay que permitir `Query<>` en ese caso, porque hoy la aserción de query vacía lo rechaza.
