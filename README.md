@@ -1,5 +1,7 @@
 # Swelter ECS
 
+[![CI](https://github.com/heatstroke-engine/Swelter-ECS/actions/workflows/ci.yml/badge.svg)](https://github.com/heatstroke-engine/Swelter-ECS/actions/workflows/ci.yml)
+
 An archetype-based, header-only Entity Component System written in C++23 for **HeatStroke Engine**, the 2D engine I am building from scratch for my game *Cry War*.
 
 > **Version 0.1.0.** Single-threaded ECS: world, queries, command buffers, systems and singletons. The job system and the parallel scheduler are the next step (see [Roadmap](#roadmap)). While the major version is 0, a new minor version may break the API. Changes are listed in the [CHANGELOG](CHANGELOG.md).
