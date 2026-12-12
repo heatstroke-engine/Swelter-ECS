@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the major version is 0,
 a new minor version may break the API.
 
+## [0.1.1] - Unreleased
+
+### Fixed
+
+- Clang 18 crashed compiling `Schedule::add` (a compiler bug with a lambda inside a pack expansion
+  inside another lambda, in the constructor of `SystemNode`). The code is written another way and
+  does the same.
+
+### Added
+
+- Continuous integration with GitHub Actions: tests with GCC 14 and Clang 18 on Linux, and MSVC and
+  MinGW-w64 GCC on Windows, in debug and release with warnings as errors. Each job also installs
+  Swelter and builds a program that uses it through `find_package`, without exceptions. Swelter is
+  now tested with GCC 14.2 and Clang 18.1 on Ubuntu 24.04, besides GCC 16.2 (MinGW-w64 UCRT),
+  MSVC 19.52 and Clang 22.1 (clang-cl) on Windows.
+
 ## [0.1.0] - 2026-12-12
 
 First public release: the single-threaded archetype ECS (phase 2 of the project). The design
@@ -57,4 +73,5 @@ removing a single component (×2.1–3.4), the known cost of archetypes. Details
 - A component type must be movable with a `noexcept` move.
 - Tested with GCC 16.2 (MinGW-w64 UCRT), MSVC 19.52 and Clang 22.1 (clang-cl) on Windows.
 
+[0.1.1]: https://github.com/heatstroke-engine/Swelter-ECS/releases/tag/v0.1.1
 [0.1.0]: https://github.com/heatstroke-engine/Swelter-ECS/releases/tag/v0.1.0

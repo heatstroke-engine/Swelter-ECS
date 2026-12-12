@@ -11,7 +11,7 @@
 
 #define SWELTER_VERSION_MAJOR 0    ///< Changes when the API breaks (from 1.0 on).
 #define SWELTER_VERSION_MINOR 1    ///< Changes with new features (and, before 1.0, API breaks).
-#define SWELTER_VERSION_PATCH 0    ///< Changes with fixes that don't change the API.
+#define SWELTER_VERSION_PATCH 1    ///< Changes with fixes that don't change the API.
 
 /// @brief The version as one number, to compare in `#if`: `MAJOR * 10000 + MINOR * 100 + PATCH` (0.1.0 is 100).
 #define SWELTER_VERSION (SWELTER_VERSION_MAJOR * 10000 + SWELTER_VERSION_MINOR * 100 + SWELTER_VERSION_PATCH)

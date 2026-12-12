@@ -4,7 +4,7 @@
 
 An archetype-based, header-only Entity Component System written in C++23 for **HeatStroke Engine**, the 2D engine I am building from scratch for my game *Cry War*.
 
-> **Version 0.1.0.** Single-threaded ECS: world, queries, command buffers, systems and singletons. The job system and the parallel scheduler are the next step (see [Roadmap](#roadmap)). While the major version is 0, a new minor version may break the API. Changes are listed in the [CHANGELOG](CHANGELOG.md).
+> **Version 0.1.1.** Single-threaded ECS: world, queries, command buffers, systems and singletons. The job system and the parallel scheduler are the next step (see [Roadmap](#roadmap)). While the major version is 0, a new minor version may break the API. Changes are listed in the [CHANGELOG](CHANGELOG.md).
 
 ## Example
 
@@ -74,7 +74,7 @@ int main()
 
 ## Using it
 
-Requirements: CMake ≥ 3.21 and a C++23 compiler. Tested on Windows with GCC 16.2 (MinGW-w64), MSVC 19.52 and Clang 22.1 (clang-cl).
+Requirements: CMake ≥ 3.21 and a C++23 compiler. Tested with GCC 14.2 and Clang 18.1 on Linux, and with GCC 16.2 (MinGW-w64), MSVC 19.52 and Clang 22.1 (clang-cl) on Windows.
 
 Swelter is header-only: link the `Swelter::Swelter` target and include `<swelter.hpp>`.
 
@@ -84,7 +84,7 @@ Swelter is header-only: link the `Swelter::Swelter` target and include `<swelter
 include(FetchContent)
 FetchContent_Declare(Swelter
     GIT_REPOSITORY https://github.com/heatstroke-engine/Swelter-ECS.git
-    GIT_TAG        v0.1.0)
+    GIT_TAG        v0.1.1)
 FetchContent_MakeAvailable(Swelter)
 
 target_link_libraries(my_game PRIVATE Swelter::Swelter)
@@ -202,7 +202,7 @@ Each decision was made after comparing alternatives (mostly Unity DOTS, flecs, B
 | Cached queries, command buffers and systems | Done |
 | Singletons | Done |
 | Benchmarks: archetype ECS vs first ECS vs EnTT | Done |
-| **v0.1.0** | Released |
+| **v0.1.0** (v0.1.1: Clang 18 fix and CI) | Released |
 | Job system: parallel iteration over chunks | Next |
 | Parallel system scheduler | Planned |
 
