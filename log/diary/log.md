@@ -4,6 +4,64 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 
 ---
 
+## 2026-12-12 (#35)
+
+**Fase:** Fase 2 - ECS de arquetipos (release v0.1.0)
+
+**Tiempo invertido:** ~? horas (a completar)
+
+### Qué he hecho hoy
+- Issue #35 como sub-issue de la #21 y rama `feature/35_release_v0.1.0`: dejar Swelter listo para publicarlo en GitHub como librería.
+- `swelter/assert.hpp` propio, sin dependencias: `SWELTER_ASSERT`, `SWELTER_RUN_TIME_ASSERT` (una expresión, que se evalúa también en release) y `SWELTER_WARN`, activadas con `SWELTER_DEBUG`, que por defecto sigue a `NDEBUG`. Los manejadores se pueden cambiar con `setAssertHandler` y `setWarningHandler`; después de una aserción fallida siempre va `std::abort`.
+- Fuera `code/utils` (`log` y `warning`) y `code/mp`: los metaprogramas pasan a `swelter/detail/meta.hpp`. `With`, `Without` y `Singleton` quedan en `Swelter` y el resto en `Swelter::detail`. Ya no hay ningún include, macro ni namespace fuera de `Swelter`.
+- Las 19 comprobaciones `#ifdef SWELTER_DEBUG` cambiadas a `#if`.
+- El runner de tests usa su propio manejador: si salta una aserción, dice en qué test estaba y sale con código 1. Los avisos se descartan.
+- `CMakeLists.txt` de librería:
+  - target `INTERFACE` `Swelter::Swelter` con C++23;
+  - tests, sandbox e instalación solo si Swelter es el proyecto principal (`PROJECT_IS_TOP_LEVEL`, CMake 3.21);
+  - `install` y `export` con `SwelterConfig.cmake` y `SwelterConfigVersion.cmake` (`SameMinorVersion`).
+- Probado desde un proyecto aparte con `add_subdirectory`, `FetchContent` y `find_package`. `find_package` acepta la 0.1 y rechaza la 0.2 y la 1.0.
+- `swelter/version.hpp` como única fuente de la versión; el CMake la lee de ahí.
+- `CHANGELOG.md` con el formato *Keep a Changelog*, y README reescrito: ejemplo, uso con CMake, configuración, tabla de rendimiento frente a EnTT y roadmap.
+- Comprobación de benchmarks con un A/B intercalado (versión de antes, versión de antes con `-fno-exceptions` y v0.1.0) usando `git worktree`.
+- Mensajes de los scripts y comentarios del CMake en inglés; `.vscode` fuera del repo.
+- PR #36 mergeada, tag `v0.1.0` y Release publicada en GitHub. Comprobado con un proyecto vacío que descarga la v0.1.0 con `FetchContent` y compila el ejemplo del README.
+- Fase 2 cerrada (#21).
+
+### Decisiones de diseño
+- Versión 0.1.0 y no 1.0: la API todavía cambiará con el job system. Mientras la versión mayor sea 0, una versión menor nueva puede romper la API, y por eso `find_package` pide la misma versión menor.
+- Las aserciones son de la librería y no del motor: el usuario decide qué hacer con ellas cambiando el manejador (por ejemplo, mandarlas al log del motor), sin tener que cargar con el log de HeatStroke.
+- Todo lo que no es API pública va en `Swelter::detail`.
+- `-fno-exceptions` se quita de los flags del proyecto (D-12): hacía `CREATEWITH5CMPS` un 15–16 % más lento. Se compila con los flags por defecto, como lo hará casi cualquier usuario. Que Swelter compila sin excepciones se comprobará aparte (en la CI).
+- Los nombres de los ejecutables (`hsecs_*`) se mantienen para no romper los scripts ni los JSON de resultados.
+
+### Problemas / bloqueos
+- El manejador de aserciones era `inline static`: cada unidad de traducción tenía el suyo.
+- `SWELTER_RUN_TIME_ASSERT` era una sentencia en debug, pero se usa dentro de un `if`: tenía que ser una expresión.
+- Al quitar `hs_utils` se rompió el CMake: `hs_ecs` perdía el enlace con `hs_mp`, quedaban includes de `log.hpp` y los tests definían todavía `HS_DEBUG_MODE`.
+- El A/B mostró que el código de debug se compilaba en release: `#ifdef SWELTER_DEBUG` es cierto también con `SWELTER_DEBUG=0`.
+- Al leer la versión, el `if(... MATCHES ...)` del CMake pisaba `CMAKE_MATCH_1` y la versión salía vacía.
+- La caché del preset `bench` guardaba `BENCHMARK_ENABLE_EXCEPTIONS=OFF` después de quitarlo del CMake.
+
+### Aprendizajes
+- Una macro que vale 0 sigue estando definida: `#ifdef` mira si existe y `#if`, su valor.
+- Una variable `inline` en un header es una sola en todo el programa; `static` hace una por unidad de traducción.
+- Una macro que se usa dentro de un `if` tiene que ser una expresión, no un `do { } while(false)`.
+- `"" __VA_ARGS__` hace opcional el mensaje de una macro sin `__VA_OPT__`.
+- Una librería header-only en CMake es un target `INTERFACE`: no compila nada, solo pasa include paths, flags y requisitos a quien la enlaza.
+- `BUILD_INTERFACE` / `INSTALL_INTERFACE`: los include paths no son los mismos dentro del repo que una vez instalado.
+- Una librería no debe imponer sus tests, sus flags ni su runtime a quien la usa: todo eso va solo cuando es el proyecto principal.
+- Un flag de compilación "inofensivo" puede cambiar el rendimiento: hay que medirlo como cualquier otro cambio.
+- `git worktree` permite compilar una versión antigua al lado de la actual sin cambiar de rama.
+- Un tag anotado guarda autor, fecha y mensaje; un tag publicado no se mueve, se saca una versión nueva.
+
+### Próximos pasos
+- PR de `sw/ecs/arctype/1.0` a `main`.
+- CI con GitHub Actions: GCC, Clang y MSVC, un trabajo que compile con `-fno-exceptions` y otro que use la librería instalada.
+- Fase 3: job system (D-10).
+
+---
+
 ## 2026-12-11 – 2026-12-12 (#33)
 
 **Fase:** Fase 2 - ECS de arquetipos (singletons)
