@@ -220,7 +220,9 @@ TEST(Schedule, Add)
         int out{ 0 };
         s.add<const Health>("count", CountHealth{ &out });
 
-        s.add<const Position, Swelter::Without<Name>>("mutable", [n = 0](auto&, CommandBuffer&, const World&) mutable { ++n; });
+        // A mutable lambda changes its own state. n is only written, so it is read once to keep
+        // Clang from warning that it is set but not used.
+        s.add<const Position, Swelter::Without<Name>>("mutable", [n = 0](auto&, CommandBuffer&, const World&) mutable { ++n; static_cast<void>(n); });
 
         CHECK(s.debugSystemCount() == 4);
         CHECK(s.debugSystem(0).name == "move");
