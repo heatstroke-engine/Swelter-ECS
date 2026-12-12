@@ -1,0 +1,103 @@
+# Continuous integration: builds Swelter and runs its tests with several compilers, then installs
+# it and builds a program that uses it (tests/consumer) without exceptions.
+# The benchmarks are not run here: GitHub machines are shared and too noisy to measure (D-01).
+name: CI
+
+on:
+  push:
+    branches: [main, 'sw/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same branch or PR cancels the run that is still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.compiler }} ${{ matrix.preset }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false      # one failing compiler doesn't cancel the others
+      matrix:
+        compiler: [gcc, clang, msvc, mingw]
+        preset: [debug, release]
+        include:
+          - compiler: gcc
+            os: ubuntu-24.04
+            cxx: g++-14
+            shell: bash
+          - compiler: clang
+            os: ubuntu-24.04
+            cxx: clang++-18
+            shell: bash
+          - compiler: msvc
+            os: windows-2025
+            cxx: cl
+            shell: pwsh
+          - compiler: mingw
+            os: windows-2025
+            cxx: g++
+            shell: msys2 {0}
+          - preset: debug
+            build_type: Debug       # NDEBUG not defined: SWELTER_DEBUG=1 in the consumer
+          - preset: release
+            build_type: Release     # NDEBUG defined: SWELTER_DEBUG=0 in the consumer
+
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Set up the MSVC environment
+        if: matrix.compiler == 'msvc'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Set up MSYS2 (MinGW-w64 UCRT)
+        if: matrix.compiler == 'mingw'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+
+      # Tests and sandbox, with the presets of the project. Warnings are errors.
+      # The configure step prints the compiler and its version.
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Test
+        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure
+
+      # Swelter as a user gets it: installed and found with find_package, in a program built
+      # without exceptions (D-12).
+      - name: Install
+        run: cmake --install build/${{ matrix.preset }} --prefix install
+
+      # One command per step: in PowerShell a failing command doesn't stop the rest of the step.
+      - name: Configure the consumer
+        run: cmake -S tests/consumer -B build/consumer -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_PREFIX_PATH="$PWD/install"
+
+      - name: Build the consumer without exceptions
+        run: cmake --build build/consumer
+
+      - name: Run the consumer
+        run: ./build/consumer/consumer

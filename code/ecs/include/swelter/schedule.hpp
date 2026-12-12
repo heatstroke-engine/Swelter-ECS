@@ -107,18 +107,10 @@ namespace Swelter
             {
                 SystemBase::read = query.getReads();
                 SystemBase::write = query.getWrites();
+                // A member function and not a lambda inside the fold: Clang 18 crashes with a lambda
+                // inside a pack expansion inside another lambda.
                 [&]<typename... Ts>(detail::Typelist<Ts...>) {
-                    ([&]() {
-                        using S = detail::SingletonInner_t<Ts>;
-                        if constexpr (std::is_const_v<S>)
-                        {
-                            SystemBase::singleton_read.set(SingletonRegistry::id<S>());
-                        }
-                        else
-                        {
-                            SystemBase::singleton_write.set(SingletonRegistry::id<S>());
-                        }
-                    }(), ...);
+                    (setSingletonAccess<Ts>(), ...);
                 }(SingletonTerms{});
             }
 
@@ -144,6 +136,24 @@ namespace Swelter
             }
 
         private:
+            /**
+             * @brief Marks the singleton of the term @p T as read (`Singleton<const T>`) or written (`Singleton<T>`).
+             * @tparam T A `Swelter::Singleton<>` term.
+             */
+            template<typename T>
+            void setSingletonAccess()
+            {
+                using S = detail::SingletonInner_t<T>;
+                if constexpr (std::is_const_v<S>)
+                {
+                    SystemBase::singleton_read.set(SingletonRegistry::id<S>());
+                }
+                else
+                {
+                    SystemBase::singleton_write.set(SingletonRegistry::id<S>());
+                }
+            }
+
             std::decay_t<F> f;          ///< The system, by value.
             QueryType query;            ///< Its query, cached between frames.
             CommandBuffer cmd;          ///< Its command buffer, reused between frames.

@@ -39,10 +39,13 @@ namespace SwelterTest
         ::SwelterTest::registerTest(#suite, #name, &suite##_##name##_test);                                     \
     static void suite##_##name##_test()
 
-#define CHECK(b, ...) ::SwelterTest::check(static_cast<bool>(b), #b, ##__VA_ARGS__)
+// The message is optional and must be a string literal: "" __VA_ARGS__ joins it to an empty one, so
+// without a message the call gets "". It avoids ", ##__VA_ARGS__", a GNU extension (Clang warns
+// about it with -Wpedantic), and __VA_OPT__, which MSVC only supports with /Zc:preprocessor.
+#define CHECK(b, ...) ::SwelterTest::check(static_cast<bool>(b), #b, "" __VA_ARGS__)
 
 #define REQUIRE(b, ...)                                                                                         \
     do                                                                                                          \
     {                                                                                                           \
-        if (!CHECK(b, ##__VA_ARGS__)) return;                                                                   \
+        if (!CHECK(b, __VA_ARGS__)) return;                                                                     \
     } while (false)
