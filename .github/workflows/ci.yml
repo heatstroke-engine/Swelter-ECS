@@ -1,5 +1,6 @@
 # Continuous integration: builds Swelter and runs its tests with several compilers, then installs
-# it and builds a program that uses it (tests/consumer) without exceptions.
+# it and builds a program that uses it (tests/consumer) without exceptions. A separate job runs the
+# tests with ThreadSanitizer to find data races.
 # The benchmarks are not run here: GitHub machines are shared and too noisy to measure (D-01).
 name: CI
 
@@ -101,3 +102,59 @@ jobs:
 
       - name: Run the consumer
         run: ./build/consumer/consumer
+
+  # Data races (D-10): the tests built with ThreadSanitizer. TSan watches every memory access of
+  # every thread at run time and fails if two threads touch the same data without synchronization,
+  # even if the race didn't change the result in this run. Only Clang on Linux: MSVC has no TSan,
+  # and it doesn't work well with MinGW.
+  tsan:
+    name: clang tsan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    env:
+      CXX: clang++-18
+      # halt_on_error: the first race ends the program with an error code.
+      # second_deadlock_stack: show both stacks when it reports a lock order problem.
+      TSAN_OPTIONS: halt_on_error=1 second_deadlock_stack=1
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      # Ubuntu 24.04 kernels randomize memory addresses with more bits than the TSan of Clang 18
+      # supports, and it fails to start with "unexpected memory mapping". Fewer bits fix it.
+      - name: Reduce address space randomization for TSan
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      # The canary has a race on purpose: if TSan doesn't report it, the job checks nothing.
+      - name: Check that TSan detects a race
+        run: |
+          $CXX -std=c++23 -fsanitize=thread -O1 -g tests/sanitizers/tsan_canary.cpp -o tsan_canary
+          if ./tsan_canary > canary.log 2>&1; then
+            cat canary.log
+            echo "::error::ThreadSanitizer did not detect the race of the canary"
+            exit 1
+          fi
+          grep -q "WARNING: ThreadSanitizer: data race" canary.log
+          echo "TSan detected the race of the canary, as expected."
+
+      # -O1 -g: what TSan recommends, fast enough and with readable stacks. Debug keeps the
+      # assertions of the ECS. Only the tests are built.
+      - name: Configure
+        run: >
+          cmake -S . -B build/tsan -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_COMPILER=$CXX
+          -DCMAKE_CXX_FLAGS="-fsanitize=thread -O1 -g"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+          -DSWELTER_BUILD_SANDBOX=OFF
+          -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+
+      - name: Build
+        run: cmake --build build/tsan
+
+      - name: Test
+        run: ctest --test-dir build/tsan --output-on-failure
