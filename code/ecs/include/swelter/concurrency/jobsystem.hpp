@@ -5,12 +5,13 @@
 #include <thread>
 #include <vector> 
 #include <condition_variable> 
+#include <cstdint>
 
 namespace Swelter
 {
     struct Job
     {
-        void (*fn)(void* ctx, std::uint32_t begind, std::uint32_t end);
+        void (*fn)(void* ctx, std::uint32_t begin, std::uint32_t end);
         void* ctx;
         std::uint32_t begin;
         std::uint32_t end;
@@ -25,7 +26,7 @@ namespace Swelter
             JobSystem(const JobSystem&) = delete;
             JobSystem& operator=(const JobSystem&) = delete;
 
-            std::size_t workerCount() const noexcept;
+            std::uint32_t workerCount() const noexcept;
 
         private:
             void workerLoop();
@@ -40,7 +41,7 @@ namespace Swelter
     {
         workers.reserve(worker_count);
 
-        for(std::size_t i {}; i < worker_count; ++i)
+        for(std::uint32_t i {}; i < worker_count; ++i)
         {
             workers.emplace_back([this]{ workerLoop(); });
         }
@@ -60,9 +61,9 @@ namespace Swelter
         }
     }
 
-    inline std::size_t JobSystem::workerCount() const noexcept
+    inline std::uint32_t JobSystem::workerCount() const noexcept
     {
-        return workers.size();
+        return static_cast<std::uint32_t>(workers.size());
     }
 
     inline void JobSystem::workerLoop()

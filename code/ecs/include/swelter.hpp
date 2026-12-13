@@ -8,7 +8,6 @@
  * stored together in fixed-size chunks with SoA layout.
  */
 
-#include <swelter/concurrence/jobsystem.hpp>
 #include <swelter/version.hpp>
 #include <swelter/config.hpp>
 #include <swelter/query.hpp>
@@ -20,3 +19,4 @@
 #include <swelter/world.hpp>
 #include <swelter/commandbuffer.hpp>
 #include <swelter/schedule.hpp>
+#include <swelter/concurrency/jobsystem.hpp>

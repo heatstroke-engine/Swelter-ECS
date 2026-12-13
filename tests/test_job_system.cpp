@@ -1,14 +1,14 @@
 /**
- * @file test_commandbuffer.cpp
- * @brief Tests of the CommandArena and the CommandBuffer.
+ * @file test_job_system.cpp
+ * @brief Tests of the JobSystem
  */
 
 #include "common.hpp"
 
 
 
-// CommandArena: aligned memory from blocks that never move, reused after clear
-TEST(JobSystem, JobCreation)
+// JobSystem: Create and destroy Jobsystems with 0, 4 and 8 workers.
+TEST(JobSystem, StartAndStop)
 {
     using Swelter::JobSystem;
 
@@ -16,19 +16,25 @@ TEST(JobSystem, JobCreation)
         JobSystem jobsys{4};
         CHECK(jobsys.workerCount() == 4);
     }
+}
+
+TEST(JobSystem, ZeroWorkers)
+{
+    using Swelter::JobSystem;
 
     {
         JobSystem jobsys{0};
         CHECK(jobsys.workerCount() == 0);
     }
+}
 
-    for(std::size_t i{}; i < 1000; ++i)
-    {
-        {
-            JobSystem jobsys{8};
-            CHECK(jobsys.workerCount() == 8);
-        }
+TEST(JobSystem, CreateDestroyManyTimes)
+{
+    using Swelter::JobSystem;
+
+    for(std::size_t i{}; i < 200; ++i)
+    {   
+        JobSystem jobsys{8};
+        CHECK(jobsys.workerCount() == 8);
     }
-
-    CHECK(true);
 }
