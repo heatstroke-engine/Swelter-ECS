@@ -4,6 +4,94 @@ Registro de progreso diario del desarrollo del ECS de arquetipos con job system 
 
 ---
 
+## 2026-12-13 (#42)
+
+**Fase:** Fase 3 - ECS multihilo (job system)
+
+**Tiempo invertido:** ~? horas (a completar)
+
+### Qué he hecho hoy
+- Rama `feature/42_job_system` y PR #48 a `sw/ecs/job_system/1.0`.
+- Trabajo de ThreadSanitizer en la CI: Clang 18 con `-fsanitize=thread -O1 -g`, `halt_on_error=1` y los tests en Debug. Antes de los tests compila un canario (`tests/sanitizers/tsan_canary.cpp`, dos hilos que incrementan un `int` sin sincronizar) y comprueba que TSan lo detecta: si un día dejara de detectar carreras, la CI fallaría en vez de pasar en verde sin comprobar nada.
+- `swelter/concurrency/jobsystem.hpp`, pasos 1 y 2 del job system:
+  - `JobSystem` con N workers que duermen en un `condition_variable`. El destructor pone `stop` con el mutex cogido, hace `notify_all` y los `join`. No se puede copiar ni mover, porque los workers guardan `this`. 0 workers es válido.
+  - `Job`: puntero a función, `void* ctx` y un rango `[begin, end)`, el mismo borrado de tipos que `ComponentInfo` y `CommandBuffer`.
+  - Cola FIFO (`std::deque<Job>`) protegida por el mismo mutex que `stop`. `submit` mete el trabajo con el mutex cogido y despierta a un worker con `notify_one`.
+  - `workerLoop` en bucle: espera a "hay trabajo o hay que parar", copia el `Job`, suelta el mutex y lo ejecuta fuera. Al destruir el pool se vacía la cola antes de salir.
+- Suite `JobSystem` (7 tests): arrancar y parar, 0 workers, 200 pools de 8 creados y destruidos, que se ejecutan los 1000 trabajos, un vector no atómico escrito desde 4 workers (*happens-before*), el orden FIFO con 1 worker y `submit` desde 4 hilos a la vez. Todo en verde en las 8 configuraciones y con TSan.
+
+### Decisiones de diseño
+- El trabajo se ejecuta fuera del mutex: dentro, los workers irían de uno en uno, y un trabajo que hiciera `submit` se bloquearía para siempre esperando un mutex que ya tiene su hilo.
+- Al destruir el pool se ejecuta lo que quede en la cola en vez de descartarlo: lo que se envía, se hace. Es también lo que permite probar este paso sin tener todavía `wait`.
+- `stop` es un `bool` normal y no un `atomic`: solo se toca con el mutex cogido, igual que la cola. Una sola regla para todo lo compartido.
+- `submit` en un pool que se está destruyendo es un error de quien llama: `SWELTER_ASSERT`, comprobado dentro del mutex.
+- `notify_one` en `submit` y `notify_all` en el destructor: un trabajo nuevo solo necesita un worker, pero al cerrar tienen que enterarse todos.
+
+### Problemas / bloqueos
+- Definí las funciones de `JobSystem` fuera de la clase y sin `inline` en un header: el enlazador encontraba una copia por cada `.cpp` de los tests ("multiple definition").
+- Al renombrar la carpeta `concurrence` a `concurrency` se quedó el include viejo en `swelter.hpp`.
+- En el primer test de `submit` comprobaba el contador antes de destruir el pool (los trabajos todavía no habían acabado), y el contador estaba declarado después del pool: se destruía antes que él y los trabajos pendientes escribían en memoria ya liberada.
+- El test FIFO usaba 4 workers: varios `push_back` a la vez sobre el mismo `std::vector` perdían elementos y la STL de debug paró el programa con un acceso fuera de rango.
+- Las tareas de VS Code desaparecieron: `.vscode` dejó de estar en git en la #35 y git borra un fichero de la carpeta al pasar a un commit en el que ya no está. Recuperadas del historial.
+
+### Aprendizajes
+- Una función definida fuera de la clase en un header necesita `inline`; dentro de la clase ya lo es. Es la regla de una sola definición (ODR).
+- Las variables locales se destruyen en orden inverso a como se declaran: lo que usa un trabajo (`ctx`) tiene que declararse antes que el pool.
+- Un `condition_variable` siempre con condición y con el dato compartido cambiado con el mutex cogido: si no, se pierden avisos o hay despertares falsos.
+- El mutex de la cola y el `join` crean las relaciones *happens-before*: lo que se escribe antes de `submit` lo ve el worker, y lo que escribe el worker lo ve quien hace el `join`, aunque no sea atómico.
+- Un test de concurrencia que pasa no demuestra nada si la herramienta que debería encontrar el fallo no funciona: de ahí el canario de TSan.
+- Cada header tiene que incluir lo que usa; si compila solo porque otro header lo incluyó antes, se rompe al incluirlo solo.
+
+### Próximos pasos
+- Paso 3: contador de trabajos (`JobCounter`) y `wait`, para esperar a un grupo de trabajos sin destruir el pool.
+- Paso 4: que `wait` ayude ejecutando trabajos (C2) y que funcione con 0 workers.
+- Pasos 5 y 6: `parallelFor` por lotes y trabajos anidados. Después, Doxygen.
+
+---
+
+## 2026-12-12 – 2026-12-13 (#38, #39, #41)
+
+**Fase:** Fase 2 → Fase 3 (CI, v0.1.1 y diseño del multihilo)
+
+**Tiempo invertido:** ~? horas (a completar)
+
+### Qué he hecho hoy
+- PR #37 de `sw/ecs/arctype/1.0` a `main`, mergeada.
+- CI con GitHub Actions (PR #38): GCC 14 y Clang 18 en Ubuntu, MSVC y MinGW en Windows, cada uno en Debug y Release. Compila con los warnings como errores, pasa los tests, instala la librería y compila un consumidor aparte (`tests/consumer`) con `find_package` y sin excepciones. Badge en el README.
+- v0.1.1 (PR #39): arreglo para Clang 18, que se caía compilando `Schedule::add`, y la CI. Tag y Release publicadas.
+- Descripción y topics del repositorio en GitHub.
+- Planificación de la Fase 3: issue padre #40 y sub-issues #41 a #46 (decisión, job system, thread safety, queries paralelas, scheduler, benchmarks y v0.2.0).
+- D-10 escrita y aceptada (#41, PR #47), con las opciones comparadas con Unity DOTS, Bevy, flecs, EnTT, oneTBB y enkiTS.
+
+### Decisiones de diseño
+- D-10:
+  - primero paralelizar dentro de cada sistema y después entre sistemas;
+  - thread pool propio con cola compartida (mutex + `condition_variable`), y *work stealing* al final, medido con un A/B, sin librerías;
+  - el hilo que espera ayuda;
+  - granularidad según el número de chunks: por debajo de un umbral se ejecuta sin despertar workers;
+  - grafo de sistemas fijo, creado al registrarlos; los que tienen conflicto se ejecutan en orden de registro;
+  - command buffers aplicados en barreras y en orden de registro, con un buffer por hilo y una clave de orden dentro de los sistemas paralelos;
+  - medir con solo P-cores y con todos los núcleos.
+- La CI comprueba lo que promete el README: varios compiladores, uso con `find_package` y que compila sin excepciones.
+
+### Problemas / bloqueos
+- Clang 18 en la CI:
+  - `-Wgnu-zero-variadic-macro-arguments` en `CHECK`;
+  - una variable "set but not used" en un test;
+  - un segfault del propio compilador con una lambda dentro de un *fold* dentro de una lambda plantilla, resuelto con una función miembro plantilla;
+  - después, la captura de `this` sin usar cuando no hay singletons.
+- En pwsh un paso con varios comandos no para cuando uno falla: un comando por paso.
+
+### Aprendizajes
+- Una CI con varios compiladores encuentra en un día cosas que en local no salen (aquí, un bug de Clang 18).
+- `"" __VA_ARGS__` es la forma estándar de hacer opcional el mensaje de una macro, sin la extensión de GNU ni `__VA_OPT__`.
+- Una versión de parche (0.1.1) es para arreglos que no cambian la API.
+
+### Próximos pasos
+- #42: job system con TSan en la CI.
+
+---
+
 ## 2026-12-12 (#35)
 
 **Fase:** Fase 2 - ECS de arquetipos (release v0.1.0)

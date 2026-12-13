@@ -71,7 +71,7 @@ namespace Swelter
     {
         {
             std::lock_guard lock(mutex);
-            SWELTER_ASSERT(!stop, "Submiting a job on a dead marked pool.");
+            SWELTER_ASSERT(!stop, "Submitting a job to a pool that is being destroyed.");
             queue.push_back(job);
         }
         wake.notify_one();

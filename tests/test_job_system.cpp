@@ -40,7 +40,7 @@ TEST(JobSystem, CreateDestroyManyTimes)
 }
 
 
-TEST(JobSystem, SubmitOne)
+TEST(JobSystem, RunsAllJobs)
 {
     using Swelter::JobSystem;
     using Swelter::Job;
@@ -82,12 +82,15 @@ TEST(JobSystem, HappensBefore)
         {
             Job job{
             [](void* ctx, std::uint32_t begin, std::uint32_t end){
-                auto* c = static_cast<std::vector<std::size_t>*>(ctx);
-                c->operator[](begin) = end;
+                auto& v = *static_cast<std::vector<std::size_t>*>(ctx);
+                for(std::uint32_t k {begin}; k < end; ++k)
+                {
+                    v[k] = k * 2;
+                }
             },
             &vec,
             i,
-            i * 2
+            i + 1
             };
             jobsys.submit(job);
         }
@@ -114,17 +117,22 @@ TEST(JobSystem, FIFO)
         {
             Job job{
             [](void* ctx, std::uint32_t begin, std::uint32_t end){
-                auto* c = static_cast<std::vector<std::size_t>*>(ctx);
-                c->push_back(begin + end);
+                auto& v = *static_cast<std::vector<std::size_t>*>(ctx);
+                for(std::uint32_t k {begin}; k < end; ++k)
+                {
+                    v.push_back(k);
+                }
             },
             &vec,
-            0,
-            i
+            i,
+            i + 1
             };
             jobsys.submit(job);
         }
         
     }
+    
+    REQUIRE(vec.size() == 1000);
     for(std::uint32_t i {}; i < 1000; ++i)
     {
         CHECK(vec[i] == i);
@@ -132,7 +140,7 @@ TEST(JobSystem, FIFO)
 
 }
 
-TEST(JobSystem, Crazy)
+TEST(JobSystem, SubmitFromManyThreads)
 {
     using Swelter::JobSystem;
     using Swelter::Job;
