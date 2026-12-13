@@ -38,3 +38,130 @@ TEST(JobSystem, CreateDestroyManyTimes)
         CHECK(jobsys.workerCount() == 8);
     }
 }
+
+
+TEST(JobSystem, SubmitOne)
+{
+    using Swelter::JobSystem;
+    using Swelter::Job;
+    std::atomic<std::size_t> counter{0};
+
+    {
+        JobSystem jobsys{4};
+        
+        for(std::uint32_t i {}; i < 1000; ++i)
+        {
+            Job job{
+            [](void* ctx, std::uint32_t begin, std::uint32_t end){
+                auto* c = static_cast<std::atomic<std::size_t>*>(ctx);
+                c->fetch_add(end - begin);
+            },
+            &counter,
+            i,
+            i + 1
+            };
+            jobsys.submit(job);
+        }
+        
+    }
+    CHECK(counter == 1000);
+
+}
+
+TEST(JobSystem, HappensBefore)
+{
+    using Swelter::JobSystem;
+    using Swelter::Job;
+    std::vector<std::size_t> vec;
+    vec.resize(1000);
+
+    {
+        JobSystem jobsys{4};
+        
+        for(std::uint32_t i {}; i < 1000; ++i)
+        {
+            Job job{
+            [](void* ctx, std::uint32_t begin, std::uint32_t end){
+                auto* c = static_cast<std::vector<std::size_t>*>(ctx);
+                c->operator[](begin) = end;
+            },
+            &vec,
+            i,
+            i * 2
+            };
+            jobsys.submit(job);
+        }
+        
+    }
+    for(std::uint32_t i {}; i < 1000; ++i)
+    {
+        CHECK(vec[i] == i * 2);
+    }
+
+}
+
+TEST(JobSystem, FIFO)
+{
+    using Swelter::JobSystem;
+    using Swelter::Job;
+    std::vector<std::size_t> vec;
+    vec.reserve(1000);
+
+    {
+        JobSystem jobsys{1};
+        
+        for(std::uint32_t i {}; i < 1000; ++i)
+        {
+            Job job{
+            [](void* ctx, std::uint32_t begin, std::uint32_t end){
+                auto* c = static_cast<std::vector<std::size_t>*>(ctx);
+                c->push_back(begin + end);
+            },
+            &vec,
+            0,
+            i
+            };
+            jobsys.submit(job);
+        }
+        
+    }
+    for(std::uint32_t i {}; i < 1000; ++i)
+    {
+        CHECK(vec[i] == i);
+    }
+
+}
+
+TEST(JobSystem, Crazy)
+{
+    using Swelter::JobSystem;
+    using Swelter::Job;
+    std::atomic<std::size_t> counter{0};
+
+    {
+        JobSystem jobsys{4};
+        auto&& F = [&]{for(std::uint32_t i {}; i < 250; ++i)
+        {
+            Job job{
+            [](void* ctx, std::uint32_t begin, std::uint32_t end){
+                auto* c = static_cast<std::atomic<std::size_t>*>(ctx);
+                c->fetch_add(end - begin);
+            },
+            &counter,
+            i,
+            i + 1
+            };
+            jobsys.submit(job);
+        }};
+        std::thread j1(F);
+        std::thread j2(F);
+        std::thread j3(F);
+        std::thread j4(F);
+        j1.join();
+        j2.join();
+        j3.join();
+        j4.join();
+    }
+
+    CHECK(counter == 1000);
+}

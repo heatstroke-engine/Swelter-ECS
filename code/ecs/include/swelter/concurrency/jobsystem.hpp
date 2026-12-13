@@ -1,11 +1,13 @@
 #pragma once
 
+#include <swelter/assert.hpp>
 #include <atomic>
 #include <mutex>
 #include <thread>
 #include <vector> 
 #include <condition_variable> 
 #include <cstdint>
+#include <deque>
 
 namespace Swelter
 {
@@ -23,15 +25,19 @@ namespace Swelter
             explicit JobSystem(const std::uint32_t worker_count);
             ~JobSystem();
 
+            void submit(const Job& job);
+
+            std::uint32_t workerCount() const noexcept;
+
             JobSystem(const JobSystem&) = delete;
             JobSystem& operator=(const JobSystem&) = delete;
 
-            std::uint32_t workerCount() const noexcept;
 
         private:
             void workerLoop();
 
             std::vector<std::thread> workers;
+            std::deque<Job> queue;
             std::mutex mutex;
             std::condition_variable wake;
             bool stop {false};
@@ -61,6 +67,16 @@ namespace Swelter
         }
     }
 
+    inline void JobSystem::submit(const Job& job)
+    {
+        {
+            std::lock_guard lock(mutex);
+            SWELTER_ASSERT(!stop, "Submiting a job on a dead marked pool.");
+            queue.push_back(job);
+        }
+        wake.notify_one();
+    }
+
     inline std::uint32_t JobSystem::workerCount() const noexcept
     {
         return static_cast<std::uint32_t>(workers.size());
@@ -68,8 +84,23 @@ namespace Swelter
 
     inline void JobSystem::workerLoop()
     {
-        std::unique_lock lock(mutex);
-        wake.wait(lock, [this] { return stop; });
+        while(true)
+        {
+            Job job;
+            {
+                std::unique_lock lock(mutex);
+                wake.wait(lock, [this] {return stop || !queue.empty();});
+
+                if(queue.empty())
+                {
+                    return;
+                }
+
+                job = queue.front();
+                queue.pop_front();
+            }
+            job.fn(job.ctx, job.begin, job.end);
+        }
     }
 
 } // namespace Swelter
