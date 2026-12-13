@@ -37,7 +37,7 @@ Formato de cada decisión:
 | D-07 | Transiciones entre arquetipos: grafo con aristas cacheadas | 2 | Aceptada |
 | D-08 | Queries: caché de arquetipos con actualización incremental | 2 | Aceptada |
 | D-09 | Cambios estructurales diferidos: command buffers explícitos | 2 | Aceptada |
-| D-10 | Paralelismo: job system y planificación de sistemas | 3 | Abierta |
+| D-10 | Paralelismo: job system y planificación de sistemas | 3 | Aceptada |
 | D-11 | IDs de entidad y tabla de ubicaciones paginada | 2 | Aceptada |
 | D-12 | Errores: sin excepciones, aserciones en debug y `noexcept` solo donde aporta | 2 | Aceptada |
 | D-13 | Sistemas: callables con sus términos en un `Schedule` | 2 | Aceptada |
@@ -645,7 +645,70 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
 ## Fase 3 — Multihilo
 
 ### D-10 — Paralelismo: job system y planificación de sistemas
-- **Estado / Fase / Fecha:** Abierta · Fase 3
-- **Opciones:** paralelismo dentro de un sistema (repartir chunks entre hilos) y/o entre sistemas (grafo de dependencias según qué componentes lee o escribe cada uno); pool de hilos propio con colas de trabajo (*work stealing*) o una sola cola compartida.
-- **Decisión:** —
-- **Consecuencias:** —
+- **Estado / Fase / Fecha:** Aceptada · Fase 3 · 2026-12-13
+- **Contexto:**
+  - El ECS de la fase 2 se ejecuta en un solo hilo. La máquina de medida tiene 8 P-cores con Hyper-Threading y 12 E-cores (D-01), y un RTS tiene miles de entidades que se actualizan cada frame.
+  - La fase 2 dejó preparado:
+    - el chunk como unidad de trabajo y `eachChunk` como base de la iteración (D-05, D-08);
+    - los modos de acceso de cada sistema: bitsets de componentes y de singletons que lee y escribe (D-13, D-14);
+    - `run()` y `apply()` separados, para que el planificador mueva los `apply()` (D-13);
+    - la reserva de un ID separada de la creación de la entidad (D-11).
+  - **Restricciones:**
+    - **resultado determinista:** el lockstep del RTS necesita el mismo mundo con 1 o con N hilos (D-09);
+    - sin excepciones (D-12);
+    - plazo del TFG: la fase 3 tiene que estar a finales de febrero de 2027.
+  - Issue #40, con las sub-issues #41 (esta decisión) a #46.
+- **Opciones:**
+  - **A) Qué se paraleliza** (ejemplo de frame de un RTS: `Input` → `AI` → `Movement` → `Collision` / `RenderPrep` → `Damage`):
+    - **A1) Dentro de un sistema** (paralelismo de datos): los sistemas van en orden y cada uno reparte los chunks de su query entre los hilos. Lo hacen flecs (cada sistema del *pipeline* reparte sus entidades entre todos los hilos), Unity DOTS (`ScheduleParallel` de `IJobEntity` / `IJobChunk`) y Bevy (`Query::par_iter`). Escala con el número de entidades y no cambia el orden de los sistemas, así que el determinismo es fácil. A cambio, hay una barrera entre sistemas y un sistema pequeño deja los demás hilos parados.
+    - **A2) Entre sistemas** (paralelismo de tareas): los sistemas que no chocan en sus accesos se ejecutan a la vez, según un grafo de dependencias. Lo hace el *executor* de Bevy, y la clase `organizer` de EnTT construye ese grafo a partir de las firmas de los sistemas (sin ejecutarlo). Aprovecha los huecos entre sistemas pequeños, pero está limitado por el número de sistemas independientes: las cadenas como `Input` → `AI` → `Movement` son secuenciales, y si un sistema es la mayor parte del frame, la ganancia es pequeña.
+    - **A3) Las dos cosas:** el grafo decide qué sistemas van a la vez, y cada sistema grande reparte además sus chunks (Unity DOTS, Bevy).
+  - **B) Job system:**
+    - **B1) Una librería** (Taskflow, enkiTS, oneTBB): probada y rápida, pero añade una dependencia a una librería autocontenida y quita la parte que más se aprende.
+    - **B2) Pool propio con una cola compartida:** N hilos, una cola protegida por un `std::mutex` y una `std::condition_variable` para dormir los hilos sin trabajo. Sencillo de razonar y de depurar; si los trabajos son muy pequeños, los hilos se pelean por el mutex. Un trabajo de un chunk de 16 KB tarda microsegundos y coger un mutex sin contención, decenas de nanosegundos, así que en principio basta.
+    - **B3) *Work stealing*:** una cola por hilo (la *deque* de Chase-Lev, sin locks); cada hilo saca de un extremo de la suya y, cuando se queda vacío, roba del otro extremo de la de otro. Casi sin contención y con mejor localidad en caché, pero difícil de hacer bien (orden de memoria). Lo usan el job system de Unity, las *task pools* de Bevy y oneTBB.
+  - **C) Qué hace el hilo que espera a sus trabajos:**
+    - **C1) Se bloquea:** lo más sencillo, pero desperdicia un núcleo y puede bloquear el programa para siempre si un trabajo espera a subtrabajos y todos los hilos del pool están esperando.
+    - **C2) Ayuda:** mientras sus trabajos no acaban, coge trabajos de la cola y los ejecuta. Usa todos los núcleos y evita ese bloqueo. Lo hacen Unity (`JobHandle.Complete()` en el hilo principal), oneTBB, enkiTS y Bevy.
+  - **D) Granularidad:**
+    - **un chunk por trabajo:** reparte bien, pero con 1M de entidades son unos 1.200 trabajos, y en un sistema ligero gestionar un trabajo puede costar más que ejecutarlo;
+    - **lotes de chunks:** menos gestión, pero un lote lento deja a los demás hilos esperando. Bevy calcula el tamaño del lote con el número de entidades y de hilos;
+    - **mundos pequeños:** con pocos chunks no compensa despertar a los hilos.
+  - **E) Grafo de sistemas:**
+    - **E1) Cuándo se construye:** al registrar los sistemas (fijo) o cada frame. Los sistemas y sus accesos no cambian después de registrarse.
+    - **E2) Orden entre dos sistemas que chocan:**
+      - **sin definir, salvo que el usuario lo diga** (Bevy: `.before()`, `.after()`; avisa de las "ambigüedades"): el orden puede cambiar entre ejecuciones, así que no es determinista;
+      - **dependencias escritas por el usuario:** más trabajo y más errores;
+      - **el orden de registro:** el que se registró antes va antes, como en el `Schedule` secuencial (Unity también ejecuta sus sistemas en un orden fijo y deduce las dependencias de sus jobs de los componentes que leen y escriben).
+  - **F) Cuándo se aplican los command buffers:** aplicar un buffer es un cambio estructural que puede mover filas de cualquier arquetipo, así que mientras se aplica no puede ejecutarse ningún sistema. Si cada sistema aplicara al terminar, como en la fase 2, todo sistema con comandos sería una barrera completa y no habría paralelismo entre sistemas.
+    - **F1) En puntos de sincronización fijos**, por ejemplo al final del frame (los *EntityCommandBufferSystem* de Unity, como `EndSimulation`): sencillo y predecible, pero un sistema no ve los cambios estructurales de los anteriores hasta el frame siguiente.
+    - **F2) Barreras automáticas** donde hagan falta (Bevy y flecs, de forma parecida): mantiene casi el comportamiento de la fase 2, pero un cambio estructural puede afectar a cualquier query, así que casi todo sistema posterior necesitaría la barrera.
+    - **F3) Mixto:** F1 por defecto y barreras explícitas entre grupos de sistemas (etapas).
+  - **G) Medición en el CPU híbrido** (D-01): ya no se puede fijar el proceso a un solo núcleo. Solo P-cores (CPUs 0–15) da la curva de escalado limpia; todos los núcleos mezcla núcleos de velocidad muy distinta (un E-core tarda ×1,7–2).
+- **Decisión:**
+  - **A3) Paralelismo dentro de los sistemas y entre sistemas**, en ese orden: primero dentro de un sistema (#44), que da la mayor ganancia con menos riesgo y ya es un ECS multihilo completo, y después entre sistemas (#45).
+  - **B2) Pool de hilos propio con una cola compartida**, para aprender cómo funciona y tener una referencia sencilla que medir. **B3 (*work stealing*) al final de la fase**, como mejora medida con un A/B frente a B2. Se descarta B1: Swelter sigue sin dependencias, y el job system es una de las partes centrales del TFG.
+  - **C2) El hilo que espera ayuda**, ejecutando trabajos de la cola hasta que acaban los suyos.
+  - **D) Granularidad calculada con el número de chunks:**
+    - por debajo de un umbral de chunks, el sistema se ejecuta en el hilo que lo llama, sin despertar a los *workers*;
+    - por encima, los chunks se reparten en lotes, con unos cuantos lotes por hilo para equilibrar la carga; si hay pocos chunks para eso, un chunk por trabajo;
+    - el umbral y el número de lotes por hilo se eligen midiendo (#46). De paso se vuelve a medir 16 KB frente a 32 KB, como deja anotado D-05.
+  - **E1) Grafo fijo:** se construye al registrar los sistemas, y cada frame solo se recorre.
+  - **E2) Entre dos sistemas que chocan, va antes el que se registró antes:**
+    - dos sistemas chocan si uno escribe un componente o un singleton que el otro lee o escribe (bitsets de D-13 y D-14);
+    - hay una arista de A a B solo si chocan y A se registró antes. Como todas las aristas van de un sistema anterior a uno posterior, **el grafo no puede tener ciclos**, sin comprobarlo;
+    - el resultado es el mismo que el del `Schedule` secuencial de la fase 2, sin que el usuario escriba dependencias.
+  - **F3) Command buffers aplicados en barreras:**
+    - empezando por **F1**: por defecto, una barrera al final de cada `run()` del `Schedule`;
+    - después, barreras explícitas para separar el frame en etapas cuando un sistema necesite ver en el mismo frame los cambios estructurales de otros;
+    - en cada barrera, los buffers se aplican **en el orden de registro de los sistemas**;
+    - dentro de un sistema paralelo, cada hilo graba en su propio buffer y cada comando lleva una clave estable (el índice del chunk, como el `sortKey` del `EntityCommandBuffer.ParallelWriter` de Unity). Se ordenan por esa clave antes de aplicar, así que el resultado no depende de qué hilo ejecutó cada chunk (D-09).
+  - **G) Se mide de las dos formas:** solo con P-cores (escalado de 1 a 8 hilos, la curva limpia) y con todos los núcleos (el efecto de los E-cores, que además es un argumento para B3).
+- **Consecuencias:**
+  - **Cambio de comportamiento respecto a la fase 2:** hoy un sistema ve los cambios estructurales de los que se ejecutaron antes en el mismo frame. Con F1 los verá en el frame siguiente, salvo que haya una barrera entre los dos. Para un RTS es aceptable, pero cambia la documentación de `Schedule::run` (D-13) y los tests que comprueban ese orden.
+  - Los cambios de **valores** de componentes se siguen viendo al momento, porque no pasan por el command buffer. Por eso el grafo es necesario: un sistema que lee `Position` tiene que esperar al que la escribe.
+  - Con C2, un hilo que espera puede ejecutar trabajos de otro sistema. Un trabajo no debe quedarse bloqueado esperando algo que solo puede hacer otro trabajo, salvo con la espera de C2.
+  - Lo que un sistema lee por su `const World&` (por ejemplo, `get<T>` de otra entidad) no está en sus bitsets, así que el planificador no lo ve (D-13). Hay que documentarlo o restringirlo (#43).
+  - Hace falta que el mundo sea seguro con hilos (#43): el `ChunkPool` global, los registros, `reserveEntity`, la actualización de las queries antes de lanzar los trabajos (D-08) y los singletons, que solo se crean fuera de la ejecución en paralelo (D-14).
+  - Lo que queda para las issues de implementación: el número de *workers* por defecto y la API exacta de la iteración paralela y de las barreras.
+  - Con 1 hilo, el resultado y el rendimiento tienen que ser los de la fase 2: se mide con un A/B (`ab_benchmarks.ps1`).
