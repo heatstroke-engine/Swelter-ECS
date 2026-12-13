@@ -127,6 +127,7 @@ if(SWELTER_BUILD_TESTS)
         tests/test_commandbuffer.cpp
         tests/test_schedule.cpp
         tests/test_singleton.cpp
+        tests/test_job_system.cpp
     )
     target_link_libraries(hsecs_tests PRIVATE Swelter::Swelter)
     target_compile_options(hsecs_tests PRIVATE ${SWELTER_PROJECT_FLAGS})
