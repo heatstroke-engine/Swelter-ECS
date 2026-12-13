@@ -70,7 +70,6 @@ int main()
 - **Systems.** A `Schedule` runs systems in registration order. Each system declares the components it reads (`const T`) and writes (`T`), ready for the parallel scheduler.
 - **Singletons.** One object per type and world, declared by a system with `Singleton<const T>` or `Singleton<T>` and received as a parameter.
 - **Generational entities.** 64-bit handles that detect stale entities, and a paged entity table without hashing.
-- **No exceptions.** Errors are caught with assertions in debug builds. Swelter also compiles with `-fno-exceptions`.
 
 ## Using it
 
