@@ -12,7 +12,10 @@
 
 namespace Swelter
 {
-
+    #ifdef _MSC_VER
+        #pragma warning(push)
+        #pragma warning(disable: 4324)
+    #endif
     struct alignas(CACHE_LINE_SIZE) JobCounter
     {
         std::atomic<std::uint32_t> pending{ 0 };
@@ -24,6 +27,9 @@ namespace Swelter
             }
         #endif
     };
+    #ifdef _MSC_VER
+        #pragma warning(pop)
+    #endif
 
     struct Job
     {
@@ -40,7 +46,7 @@ namespace Swelter
             explicit JobSystem(const std::uint32_t worker_count);
             ~JobSystem();
 
-            void submit(Job job, JobCounter& counter0);
+            void submit(Job job, JobCounter& counter);
 
             void wait(const JobCounter& counter);
 
