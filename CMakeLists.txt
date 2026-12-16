@@ -134,7 +134,7 @@ if(SWELTER_BUILD_TESTS)
 
     # The tests use the debug* accessors and the assertions of the ECS, so they are always
     # built with SWELTER_DEBUG=1, also in Release (Release tests the optimized code).
-    target_compile_definitions(hsecs_tests PRIVATE SWELTER_DEBUG=1)
+    target_compile_definitions(hsecs_tests PRIVATE SWELTER_DEBUG=1 PRIVATE SWELTER_TEST=1)
 
     enable_testing()
     add_test(NAME swelter_tests COMMAND hsecs_tests)

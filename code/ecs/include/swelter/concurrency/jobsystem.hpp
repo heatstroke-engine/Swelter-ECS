@@ -9,9 +9,13 @@
 #include <condition_variable> 
 #include <cstdint>
 #include <deque>
+#include <memory>
 
 namespace Swelter
 {
+    class JobSystem;
+    inline std::unique_ptr<JobSystem> instance = nullptr;
+
     #ifdef _MSC_VER
         #pragma warning(push)
         #pragma warning(disable: 4324)
@@ -42,10 +46,33 @@ namespace Swelter
 
     class JobSystem
     {
-        public:
-            explicit JobSystem(const std::uint32_t worker_count);
-            ~JobSystem();
+        friend class std::default_delete<JobSystem>;
 
+        public:
+            #ifdef SWELTER_TEST
+                explicit JobSystem(const std::uint32_t worker_count);
+                ~JobSystem();
+            #endif
+
+            inline static void initialize(const std::uint32_t worker_count)
+            {
+                SWELTER_ASSERT(instance == nullptr, "Already one JobSystem instance.");
+
+                instance.reset(new JobSystem(worker_count));
+            }
+            inline static void shutDown()
+            {
+                SWELTER_ASSERT(instance != nullptr, "JobSystem instance is nullptr");
+
+                instance.reset(nullptr);
+            }
+
+            inline static JobSystem& get()
+            {
+                SWELTER_ASSERT(instance != nullptr, "Get called on a null instance");
+
+                return *instance;
+            }
             void submit(Job job, JobCounter& counter);
 
             void wait(const JobCounter& counter);
@@ -57,6 +84,10 @@ namespace Swelter
 
 
         private:
+            #ifndef SWELTER_TEST
+                explicit JobSystem(const std::uint32_t worker_count);
+                ~JobSystem();
+            #endif
             void enqueue(const Job& job);
             
             void workerLoop();

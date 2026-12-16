@@ -11,6 +11,7 @@
 #include <swelter/entity_table.hpp>
 #include <swelter/singletonarena.hpp>
 #include <swelter/detail/meta.hpp>
+#include <swelter/concurrency/jobsystem.hpp>
 #include <algorithm>
 #include <iterator>
 #include <vector>
@@ -65,7 +66,21 @@ namespace Swelter
                 singletons(),
                 singleton_arena()
             {
+                n_worlds.fetch_add(1);
+                if(n_worlds.load() == 1)
+                {
+                    JobSystem::initialize(1); // Compute here the number of physical cores.
+                }
                 findOrCreateArchetype({});
+            }
+
+            ~World()
+            {
+                n_worlds.fetch_sub(1);
+                if(n_worlds.load() == 0)
+                {
+                    JobSystem::shutDown();
+                }
             }
 
             /**
@@ -932,5 +947,6 @@ namespace Swelter
             std::unordered_map<std::bitset<MAX_COMPONENTS>, ArchetypeId_t> cold_map;    ///< Cold path: archetype of each set of IDs, used when there is no edge.
             std::vector<void*> singletons{};                                            ///< Address of each singleton, indexed by its SingletonRegistry ID. nullptr if it doesn't exist in this World.
             SingletonArena singleton_arena{};                                           ///< Memory of the singletons. Destroys them when the World is destroyed.
+            inline static std::atomic<std::uint8_t> n_worlds{0};
     };
 } // namespace Swelter
