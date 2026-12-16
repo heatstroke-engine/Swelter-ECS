@@ -57,7 +57,7 @@ namespace Swelter
 
                 instance.reset(new JobSystem(worker_count));
             }
-            inline static void shutDown()
+            inline static void shutdown()
             {
                 SWELTER_ASSERT(instance != nullptr, "JobSystem instance is nullptr");
 
@@ -88,8 +88,8 @@ namespace Swelter
             void enqueue(const Job& job);
             
             void workerLoop();
-            
-            inline static std::unique_ptr<JobSystem> instance = nullptr;
+
+            static std::unique_ptr<JobSystem> instance;
 
             std::vector<std::thread> workers;
             std::deque<Job> queue;
@@ -97,6 +97,8 @@ namespace Swelter
             std::condition_variable wake;
             bool stop {false};
     };
+
+    inline  std::unique_ptr<JobSystem> JobSystem::instance = nullptr;
 
     inline JobSystem::JobSystem(const std::uint32_t worker_count)
     {
