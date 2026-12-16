@@ -42,6 +42,7 @@ Formato de cada decisión:
 | D-12 | Errores: sin excepciones, aserciones en debug y `noexcept` solo donde aporta | 2 | Aceptada |
 | D-13 | Sistemas: callables con sus términos en un `Schedule` | 2 | Aceptada |
 | D-14 | Singletons: almacén en el `World` y declarados en los términos del sistema | 2 | Aceptada |
+| D-15 | `JobSystem`: un pool por proceso con ciclo de vida gestionado por el `World` | 3 | Aceptada |
 
 ---
 
@@ -712,3 +713,49 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - Hace falta que el mundo sea seguro con hilos (#43): el `ChunkPool` global, los registros, `reserveEntity`, la actualización de las queries antes de lanzar los trabajos (D-08) y los singletons, que solo se crean fuera de la ejecución en paralelo (D-14).
   - Lo que queda para las issues de implementación: el número de *workers* por defecto y la API exacta de la iteración paralela y de las barreras.
   - Con 1 hilo, el resultado y el rendimiento tienen que ser los de la fase 2: se mide con un A/B (`ab_benchmarks.ps1`).
+
+### D-15 — `JobSystem`: un pool por proceso con ciclo de vida gestionado por el `World`
+- **Estado / Fase / Fecha:** Aceptada · Fase 3 · 2026-12-16
+- **Contexto:**
+  - El pool de D-10 tiene que existir una sola vez en el programa: dos pools competirían por los mismos núcleos, con más hilos que núcleos y peor rendimiento que uno solo.
+  - Lo van a usar piezas distintas: la iteración paralela de las queries (#44), el planificador de sistemas (#45) y los trabajos anidados.
+  - El orden de arranque y de parada importa:
+    - los *workers* tienen que arrancar **después** de saber cuántos hilos usar (configuración, D-01 G);
+    - tienen que terminar (`join`) **antes** de destruir los arquetipos, los chunks y el `ChunkPool`, porque un trabajo en marcha puede estar usándolos.
+  - Swelter es una librería: el usuario crea un `World` y ejecuta sistemas. No debería tener que saber que existe un pool, ni acordarse de arrancarlo y pararlo.
+  - No confundir con los singletons de D-14: aquellos son datos del juego guardados en el `World`; esto es una pieza de la infraestructura del ECS.
+- **Opciones:**
+  - **a) Sin instancia global:** quien crea el `JobSystem` lo pasa por referencia a todo el que lo necesite. Control total del ciclo de vida, pero la referencia tiene que viajar por muchas capas y nada impide crear un segundo pool.
+  - **b) Singleton de Meyers** (`static` local dentro de `get()`): una sola instancia y segura con hilos al crearla. Pero:
+    - arranca en el primer uso, que puede llegar antes de configurar el número de hilos o en mitad de un frame;
+    - se destruye al salir del programa, en el orden inverso de construcción de los `static`, que no se controla: puede hacer el `join` cuando el `ChunkPool` u otros globales ya se han destruido, o no hacerlo hasta después de `main`;
+    - no se puede reiniciar con otro número de hilos (tests, benchmarks de escalado).
+  - **c) Singleton con ciclo de vida explícito y público:** el usuario llama a `Initialize` y `Shutdown`. Controla el orden, pero obliga al usuario a conocer el pool y a no olvidar ninguna de las dos llamadas.
+  - **d) Singleton con ciclo de vida explícito gestionado por el `World`:** el mismo singleton de c), pero `Initialize` y `Shutdown` son internos y los llama el `World` contando cuántos mundos hay vivos.
+- **Decisión:** **d)**, con estas reglas:
+  - **Constructor privado** y **copia y movimiento borrados**: nadie puede crear un segundo pool ni moverlo de dirección (los *workers* guardan un puntero a él).
+  - **`Initialize` y `Shutdown` son API interna** de la librería, no pública.
+  - **El `World` cuenta referencias:**
+    - al construirse, suma 1 al número de mundos vivos; si pasa **de 0 a 1**, llama a `Initialize`;
+    - al destruirse, resta 1; si pasa **de 1 a 0**, llama a `Shutdown`, que vacía la cola y hace el `join` de los *workers*.
+    - La comprobación del contador y la llamada a `Initialize` o `Shutdown` van **juntas bajo un mutex**. Con un atómico solo no basta: dos mundos que se crean a la vez desde hilos distintos podrían ver los dos el 0, o uno podría usar el pool mientras otro aún lo está iniciando.
+    - El `Shutdown` del destructor del `World` ocurre antes de que se destruyan sus arquetipos y chunks, así que ningún trabajo puede quedar usándolos.
+  - **`Get()`** devuelve la instancia y hace una aserción si no hay ningún `World` vivo (pool no iniciado).
+  - **Configuración por defecto: núcleos físicos − 1** *workers*. El hilo que crea el mundo es el que espera y ayuda (D-10 C2), así que con eso queda un hilo por núcleo físico.
+    - Una **función pública opcional** permite fijar el número de *workers* antes de crear el primer `World`. Llamarla con un `World` vivo es un error (aserción, D-12): el pool ya está en marcha con otra configuración.
+  - **El planificador (#45) y la iteración paralela (#44) reciben el `JobSystem&`** del `World` que los ejecuta, en vez de llamar a `Get()` por todas partes.
+- **Consecuencias:**
+  - El usuario no ve el pool: crea mundos y los destruye, y el orden correcto de parada sale solo.
+  - **Núcleos físicos:** `std::thread::hardware_concurrency()` devuelve núcleos **lógicos** (con Hyper-Threading cuenta dos por cada P-core), así que no sirve tal cual. Se obtienen con **una sola función interna** que elige su implementación según el sistema operativo con macros de preprocesador:
+    - Windows, Linux y macOS preguntan cada uno a su sistema operativo por los núcleos físicos;
+    - en cualquier otra plataforma, o si la consulta falla, se usa `hardware_concurrency()` como respaldo (y, si devuelve 0, se trata como 1 núcleo).
+    - En la máquina de medida (D-01), 8 P-cores con HT y 12 E-cores son 20 físicos y 28 lógicos, así que por defecto serían 19 *workers*; para la curva limpia de D-10 G el benchmark fija el número.
+  - Con un solo núcleo, el valor por defecto es 0 *workers*: todo lo ejecuta el hilo que espera (paso 4 del job system).
+  - **Tests:** cada test que crea un `World` arranca el pool y lo para al destruirlo; para probar otro número de hilos, se fija la configuración antes de crear el mundo. Los tests del propio pool, que no usan `World`, crean sus pools directamente: cuando está definida la macro **`SWELTER_TESTING`**, el `JobSystem` expone un **constructor público** como el de los pasos 1 a 4 (con el número de *workers*), y el destructor hace la parada. Así pueden crear pools de 0, 1, 4 u 8 *workers* sin tocar el global.
+    - `SWELTER_TESTING` solo la define el target `hsecs_tests` en CMake. No se usa `SWELTER_DEBUG`, porque esa macro está activa en las builds de debug de los usuarios (D-12) y les abriría el constructor, rompiendo la regla de "uno por proceso".
+    - Se descarta una clase amiga de acceso para tests: obligaría a pasar por el global y a iniciarlo y pararlo en cada test, cuando lo que se prueba es el pool en sí.
+    - Todas las unidades de compilación del ejecutable de tests ven la misma macro, así que la clase es la misma en todo ese programa.
+  - **Benchmarks:** se mantiene un `World` vivo durante toda la medición. Si no, cada iteración que crea y destruye un mundo pagaría arrancar y parar todos los hilos, y eso no es lo que se quiere medir.
+  - Crear y destruir el único mundo muchas veces es caro (arrancar y parar hilos cada vez). En un juego normal pasa una vez; si algún día hace falta, se puede mantener el pool vivo un tiempo extra.
+  - Coste: un estado global en la librería y un mutex en la creación y destrucción de mundos, que no están en ningún camino caliente.
+  - **Trabajo futuro:** cuando Swelter se integre en el motor HeatStroke, será el motor quien gestione el ciclo de vida del pool (el pool será del motor, compartido con otros subsistemas, y el `World` lo recibirá), y el conteo de mundos dejará de ser necesario.
