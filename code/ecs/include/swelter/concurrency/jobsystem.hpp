@@ -13,9 +13,6 @@
 
 namespace Swelter
 {
-    class JobSystem;
-    inline std::unique_ptr<JobSystem> instance = nullptr;
-
     #ifdef _MSC_VER
         #pragma warning(push)
         #pragma warning(disable: 4324)
@@ -91,6 +88,8 @@ namespace Swelter
             void enqueue(const Job& job);
             
             void workerLoop();
+            
+            inline static std::unique_ptr<JobSystem> instance = nullptr;
 
             std::vector<std::thread> workers;
             std::deque<Job> queue;
