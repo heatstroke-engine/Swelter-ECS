@@ -43,7 +43,7 @@ namespace Swelter
 
     class JobSystem
     {
-        friend class std::default_delete<JobSystem>;
+        friend struct std::default_delete<JobSystem>;
 
         public:
             #ifdef SWELTER_TEST
