@@ -1,6 +1,7 @@
 #pragma once
 
 #include <swelter/assert.hpp>
+#include <swelter/config.hpp>
 #include <atomic>
 #include <mutex>
 #include <thread>
@@ -11,12 +12,26 @@
 
 namespace Swelter
 {
+
+    struct alignas(CACHE_LINE_SIZE) JobCounter
+    {
+        std::atomic<std::uint32_t> pending{ 0 };
+
+        #if SWELTER_DEBUG
+            ~JobCounter()
+            {
+                SWELTER_ASSERT(pending == 0, "JobCounter deleted with pending jobs.");
+            }
+        #endif
+    };
+
     struct Job
     {
         void (*fn)(void* ctx, std::uint32_t begin, std::uint32_t end);
         void* ctx;
         std::uint32_t begin;
         std::uint32_t end;
+        JobCounter* counter {nullptr};
     };
 
     class JobSystem
@@ -25,7 +40,9 @@ namespace Swelter
             explicit JobSystem(const std::uint32_t worker_count);
             ~JobSystem();
 
-            void submit(const Job& job);
+            void submit(Job job, JobCounter& counter0);
+
+            void wait(const JobCounter& counter);
 
             std::uint32_t workerCount() const noexcept;
 
@@ -34,6 +51,8 @@ namespace Swelter
 
 
         private:
+            void enqueue(const Job& job);
+            
             void workerLoop();
 
             std::vector<std::thread> workers;
@@ -67,7 +86,7 @@ namespace Swelter
         }
     }
 
-    inline void JobSystem::submit(const Job& job)
+    inline void JobSystem::enqueue(const Job& job)
     {
         {
             std::lock_guard lock(mutex);
@@ -75,6 +94,21 @@ namespace Swelter
             queue.push_back(job);
         }
         wake.notify_one();
+    }
+
+    inline void JobSystem::submit(Job job, JobCounter& counter)
+    {
+        job.counter = &counter;
+        counter.pending.fetch_add(1);
+        enqueue(job);
+    }
+
+    inline void JobSystem::wait(const JobCounter& counter)
+    {
+        while (counter.pending.load() != 0)
+        {
+            std::this_thread::yield();
+        }
     }
 
     inline std::uint32_t JobSystem::workerCount() const noexcept
@@ -99,7 +133,10 @@ namespace Swelter
                 job = queue.front();
                 queue.pop_front();
             }
+            SWELTER_ASSERT(job.counter != nullptr, "Job executed with a null JobCounter.");
             job.fn(job.ctx, job.begin, job.end);
+
+            job.counter->pending.fetch_sub(1);
         }
     }
 
