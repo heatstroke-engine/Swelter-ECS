@@ -80,9 +80,8 @@ namespace Swelter
                     {
                         // D-15: one worker per physical core except one, because the thread that
                         // waits for the jobs also runs them.
-                        // TODO(#42, step 4): allow 0 workers. Until wait helps, 0 workers would hang it.
                         const std::uint32_t cores = System::getPhysicalCores();
-                        JobSystem::initialize(cores > 1 ? cores - 1 : 1);
+                        JobSystem::initialize(cores > 1 ? cores - 1 : 0);
                     }
                 }
                 findOrCreateArchetype({});
@@ -980,4 +979,4 @@ namespace Swelter
             inline static std::mutex pool_lifetime_mutex;                               ///< Protects n_worlds and the start and stop of the JobSystem.
             inline static std::uint32_t n_worlds{0};                                    ///< Live Worlds. 0 -> 1 starts the JobSystem, 1 -> 0 stops it.
     };
-} // namespace Swelter
+} // namespace Swelter

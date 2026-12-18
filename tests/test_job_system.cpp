@@ -30,6 +30,51 @@ namespace
         }
     }
 
+    // Context of blockUntilOpen: the jobs count themselves in started and spin until open is true
+    struct Gate
+    {
+        std::atomic<bool> open{false};
+        std::atomic<std::uint32_t> started{0};
+    };
+
+    // Job function: marks itself as started and blocks its thread until the Gate in ctx opens
+    void blockUntilOpen(void* ctx, std::uint32_t, std::uint32_t)
+    {
+        auto& gate = *static_cast<Gate*>(ctx);
+        gate.started.fetch_add(1);
+        while(!gate.open.load())
+        {
+            std::this_thread::yield();
+        }
+    }
+
+    // Waits until n jobs of the gate are running in the workers. Without this, the thread that
+    // calls wait could take a blocked job from the queue itself and never return.
+    void waitUntilStarted(const Gate& gate, std::uint32_t n)
+    {
+        while(gate.started.load() < n)
+        {
+            std::this_thread::yield();
+        }
+    }
+
+    // Context of recordThread: the thread every job should run on, and how many ran on another one
+    struct ThreadCheck
+    {
+        std::thread::id expected;
+        std::atomic<std::uint32_t> other_thread{0};
+    };
+
+    // Job function: counts the job if it doesn't run on the expected thread
+    void recordThread(void* ctx, std::uint32_t, std::uint32_t)
+    {
+        auto& check = *static_cast<ThreadCheck*>(ctx);
+        if(std::this_thread::get_id() != check.expected)
+        {
+            check.other_thread.fetch_add(1);
+        }
+    }
+
     // Sums 0..n-1 with jobs whose data and counter live in this function: after wait
     // no job uses them anymore, so they can be destroyed when it returns.
     std::uint32_t sumWithLocalContext(JobSystem& jobsys, std::uint32_t n)
@@ -129,12 +174,12 @@ TEST(JobSystem, HappensBefore)
     }
 }
 
-// With one worker the jobs run in the order they were submitted
+// With 0 workers the only thread taking jobs is the one in wait, so they run in the order they were submitted
 TEST(JobSystem, FIFO)
 {
     std::vector<std::uint32_t> vec;
     vec.reserve(1000);
-    JobSystem jobsys{1};
+    JobSystem jobsys{0};
     JobCounter counter;
 
     for(std::uint32_t i {}; i < 1000; ++i)
@@ -207,6 +252,28 @@ TEST(JobSystem, DestructorRunsPendingJobs)
     CHECK(counter.pending == 0);
 }
 
+// With 0 workers nobody takes jobs until wait, so the destructor runs the queue itself
+TEST(JobSystem, DestructorRunsPendingJobsZeroWorkers)
+{
+    ThreadCheck check;
+    check.expected = std::this_thread::get_id();
+    std::atomic<std::uint32_t> sum{0};
+    JobCounter counter;
+    {
+        JobSystem jobsys{0};
+        for(std::uint32_t i {}; i < 1000; ++i)
+        {
+            jobsys.submit(Job{addRangeSize, &sum, i, i + 1}, counter);
+        }
+        jobsys.submit(Job{recordThread, &check, 0, 1}, counter);
+        CHECK(counter.pending == 1001);     // nothing has run yet
+    }
+
+    CHECK(sum == 1000);
+    CHECK(counter.pending == 0);
+    CHECK(check.other_thread == 0);         // they ran on the thread that destroyed the pool
+}
+
 // wait on a counter that never had jobs returns at once
 TEST(JobSystem, WaitOnUnusedCounter)
 {
@@ -252,32 +319,21 @@ TEST(JobSystem, LocalContext)
     }
 }
 
-// wait only waits for the jobs of its counter: two jobs of A stay blocked on a gate,
-// and wait(B) returns while A is still pending, because the other workers run B
+// wait only waits for the jobs of its counter: two jobs of A stay blocked on a gate in two
+// workers, and wait(B) returns while A is still pending
 TEST(JobSystem, IndependentCounters)
 {
-    std::atomic<bool> gate{false};
+    Gate gate;
     std::atomic<std::uint32_t> sum{0};
-    JobSystem jobsys{4};       // more workers than blocked jobs, or B would never run
+    JobSystem jobsys{4};       // more workers than blocked jobs, so B can also run in the workers
     JobCounter a;
     JobCounter b;
 
     for(std::uint32_t i {}; i < 2; ++i)
     {
-        Job blocked{
-        [](void* ctx, std::uint32_t, std::uint32_t){
-            auto& g = *static_cast<std::atomic<bool>*>(ctx);
-            while(!g.load())
-            {
-                std::this_thread::yield();
-            }
-        },
-        &gate,
-        0,
-        1
-        };
-        jobsys.submit(blocked, a);
+        jobsys.submit(Job{blockUntilOpen, &gate, 0, 1}, a);
     }
+    waitUntilStarted(gate, 2);  // both A jobs are in workers, not in the queue
     for(std::uint32_t i {}; i < 100; ++i)
     {
         jobsys.submit(Job{addRangeSize, &sum, i, i + 1}, b);
@@ -287,7 +343,70 @@ TEST(JobSystem, IndependentCounters)
     CHECK(sum == 100);
     CHECK(a.pending == 2);
 
-    gate.store(true);
+    gate.open.store(true);
+    jobsys.wait(a);
+    CHECK(a.pending == 0);
+}
+
+// With 0 workers, wait runs every job itself
+TEST(JobSystem, ZeroWorkersRuns)
+{
+    std::atomic<std::uint32_t> sum{0};
+    JobSystem jobsys{0};
+    JobCounter counter;
+
+    for(std::uint32_t i {}; i < 1000; ++i)
+    {
+        jobsys.submit(Job{addRangeSize, &sum, i, i + 1}, counter);
+    }
+    jobsys.wait(counter);
+
+    CHECK(sum == 1000);
+    CHECK(counter.pending == 0);
+}
+
+// With 0 workers, every job runs on the thread that calls wait
+TEST(JobSystem, ZeroWorkersRunOnWaitingThread)
+{
+    ThreadCheck check;
+    check.expected = std::this_thread::get_id();
+    JobSystem jobsys{0};
+    JobCounter counter;
+
+    for(std::uint32_t i {}; i < 100; ++i)
+    {
+        jobsys.submit(Job{recordThread, &check, i, i + 1}, counter);
+    }
+    jobsys.wait(counter);
+
+    CHECK(counter.pending == 0);
+    CHECK(check.other_thread == 0);
+}
+
+// The thread that waits helps: the only worker is blocked, so the jobs of B can only finish
+// because wait(B) runs them. Before step 4 this test would hang.
+TEST(JobSystem, WaitHelps)
+{
+    Gate gate;
+    ThreadCheck check;
+    check.expected = std::this_thread::get_id();
+    JobSystem jobsys{1};
+    JobCounter a;
+    JobCounter b;
+
+    jobsys.submit(Job{blockUntilOpen, &gate, 0, 1}, a);
+    waitUntilStarted(gate, 1);  // the worker is now blocked
+    for(std::uint32_t i {}; i < 100; ++i)
+    {
+        jobsys.submit(Job{recordThread, &check, i, i + 1}, b);
+    }
+
+    jobsys.wait(b);
+    CHECK(b.pending == 0);
+    CHECK(check.other_thread == 0);     // all of B ran on this thread
+    CHECK(a.pending == 1);              // and the worker is still blocked
+
+    gate.open.store(true);
     jobsys.wait(a);
     CHECK(a.pending == 0);
 }

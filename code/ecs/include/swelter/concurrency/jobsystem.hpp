@@ -39,6 +39,11 @@ namespace Swelter
         std::uint32_t begin;
         std::uint32_t end;
         JobCounter* counter {nullptr};
+
+        void operator()()
+        {
+            fn(ctx, begin, end);
+        }
     };
 
     class JobSystem
@@ -87,7 +92,12 @@ namespace Swelter
             #endif
             void enqueue(const Job& job);
             
+            bool checkForJob(Job& job);
+
+            void executeJob(Job&);
+
             void workerLoop();
+
 
             static std::unique_ptr<JobSystem> instance;
 
@@ -122,6 +132,12 @@ namespace Swelter
         {
             t.join();
         }
+
+        Job job;
+        while(checkForJob(job))
+        {
+            executeJob(job);
+        }
     }
 
     inline void JobSystem::enqueue(const Job& job)
@@ -145,13 +161,47 @@ namespace Swelter
     {
         while (counter.pending.load() != 0)
         {
-            std::this_thread::yield();
+            Job job;
+
+            if(checkForJob(job))
+            {
+                executeJob(job);
+            }
+            else
+            {
+                std::this_thread::yield();
+            }
         }
     }
 
     inline std::uint32_t JobSystem::workerCount() const noexcept
     {
         return static_cast<std::uint32_t>(workers.size());
+    }
+
+    inline bool JobSystem::checkForJob(Job& job)
+    {
+        bool job_avilable = false;
+
+        {
+            std::lock_guard lock(mutex);
+            if(!queue.empty())
+            {
+                job = queue.front();
+                queue.pop_front();
+                job_avilable = true;
+            }
+        }
+
+        return job_avilable;
+    }
+
+    inline void JobSystem::executeJob(Job& job)
+    {
+        SWELTER_ASSERT(job.counter != nullptr, "Job executed with a null JobCounter.");
+
+        job();
+        job.counter->pending.fetch_sub(1);
     }
 
     inline void JobSystem::workerLoop()
@@ -171,10 +221,8 @@ namespace Swelter
                 job = queue.front();
                 queue.pop_front();
             }
-            SWELTER_ASSERT(job.counter != nullptr, "Job executed with a null JobCounter.");
-            job.fn(job.ctx, job.begin, job.end);
-
-            job.counter->pending.fetch_sub(1);
+            
+            executeJob(job);
         }
     }
 
