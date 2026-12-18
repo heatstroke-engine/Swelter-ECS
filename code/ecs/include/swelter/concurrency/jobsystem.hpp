@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <type_traits>
+#include <algorithm>
 
 namespace Swelter
 {
@@ -75,6 +77,24 @@ namespace Swelter
 
                 return *instance;
             }
+
+            /**
+             * @brief Runs f over [0, n) split in batches of batch_size, and returns when all of them
+             *        have finished.
+             *
+             * f is called as f(begin, end) once per batch, with consecutive batches [0, batch_size),
+             * [batch_size, 2 * batch_size)... and a shorter last one. The batches depend only on n and
+             * batch_size, not on the number of workers. If everything fits in one batch, f runs on the
+             * calling thread without waking the workers. While it waits, the calling thread also runs
+             * jobs (wait).
+             * @param n Size of the range. With 0 nothing runs.
+             * @param batch_size Maximum size of a batch. Must not be 0.
+             * @param f Callable with signature void(std::uint32_t begin, std::uint32_t end). It is not
+             *          copied: the jobs point to it, which is safe because parallelFor waits for them.
+             */
+            template<typename F>
+            void parallelFor(std::uint32_t n, std::uint32_t batch_size, F&& f);
+
             void submit(Job job, JobCounter& counter);
 
             void wait(const JobCounter& counter);
@@ -97,7 +117,6 @@ namespace Swelter
             void executeJob(Job&);
 
             void workerLoop();
-
 
             static std::unique_ptr<JobSystem> instance;
 
@@ -148,6 +167,45 @@ namespace Swelter
             queue.push_back(job);
         }
         wake.notify_one();
+    }
+
+    template<typename F>
+    inline void JobSystem::parallelFor(std::uint32_t n, std::uint32_t batch_size, F&& f)
+    {
+        SWELTER_ASSERT(batch_size != 0, "parallelFor called with a batch_size of 0.");
+
+        if(n == 0)
+        {
+            return;
+        }
+
+        // A single batch: not worth waking the workers, run it on this thread
+        if(n <= batch_size)
+        {
+            f(0, n);
+            return;
+        }
+
+        // Trampoline: a function pointer without captures that knows the type of f. ctx is the
+        // address of f; f lives in the caller until wait returns, so the jobs can point to it.
+        using Callable = std::remove_reference_t<F>;
+        const auto trampoline = [](void* ctx, std::uint32_t begin, std::uint32_t end){
+            (*static_cast<Callable*>(ctx))(begin, end);
+        };
+        // f may be const: the const is only removed to store it in ctx, and the trampoline
+        // casts back to Callable, which is const again in that case. Nothing writes through it.
+        void* const ctx = const_cast<void*>(static_cast<const void*>(std::addressof(f)));
+
+        JobCounter counter{};
+        std::uint32_t start = 0;
+        while(start < n)
+        {
+            // n - start can't overflow (start < n), start + length is at most n
+            const std::uint32_t length = std::min(n - start, batch_size);
+            submit(Job{trampoline, ctx, start, start + length}, counter);
+            start += length;
+        }
+        wait(counter);
     }
 
     inline void JobSystem::submit(Job job, JobCounter& counter)
@@ -226,4 +284,4 @@ namespace Swelter
         }
     }
 
-} // namespace Swelter
+} // namespace Swelter

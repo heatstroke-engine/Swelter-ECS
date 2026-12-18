@@ -6,6 +6,8 @@
 #include "common.hpp"
 
 #include <atomic>
+#include <mutex>
+#include <utility>
 #include <thread>
 
 using Swelter::Job;
@@ -409,4 +411,136 @@ TEST(JobSystem, WaitHelps)
     gate.open.store(true);
     jobsys.wait(a);
     CHECK(a.pending == 0);
+}
+
+namespace
+{
+    // Calls parallelFor over [0, n) with batches of batch_size and checks that every index is
+    // visited exactly once. Returns false at the first index visited 0 or 2+ times.
+    bool visitsEachIndexOnce(JobSystem& jobsys, std::uint32_t n, std::uint32_t batch_size)
+    {
+        std::vector<std::atomic<std::uint32_t>> visits(n);
+        jobsys.parallelFor(n, batch_size, [&visits](std::uint32_t begin, std::uint32_t end){
+            for(std::uint32_t k {begin}; k < end; ++k)
+            {
+                visits[k].fetch_add(1);
+            }
+        });
+        for(std::uint32_t k {}; k < n; ++k)
+        {
+            if(visits[k].load() != 1)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
+// Every index of [0, n) is visited exactly once, for empty ranges, ranges smaller than a batch,
+// multiples of the batch and not, and with 0, 1 and 4 workers
+TEST(JobSystem, ParallelForVisitsEachIndexOnce)
+{
+    for(std::uint32_t workers : {0u, 1u, 4u})
+    {
+        JobSystem jobsys{workers};
+        for(std::uint32_t n : {0u, 1u, 3u, 4u, 5u, 10u, 16u, 1000u, 1001u})
+        {
+            REQUIRE(visitsEachIndexOnce(jobsys, n, 4), "an index was visited 0 or several times");
+        }
+    }
+}
+
+// The batches are [0, 4), [4, 8) and [8, 10): consecutive, the last one shorter
+TEST(JobSystem, ParallelForBatches)
+{
+    JobSystem jobsys{4};
+    std::mutex mutex;
+    using Range = std::pair<std::uint32_t, std::uint32_t>;     // CHECK is a macro: Range(a, b) keeps its comma inside parentheses
+    std::vector<Range> ranges;
+
+    jobsys.parallelFor(10, 4, [&](std::uint32_t begin, std::uint32_t end){
+        std::lock_guard lock(mutex);
+        ranges.emplace_back(begin, end);
+    });
+
+    std::ranges::sort(ranges);
+    REQUIRE(ranges.size() == 3);
+    CHECK(ranges[0] == Range(0, 4));
+    CHECK(ranges[1] == Range(4, 8));
+    CHECK(ranges[2] == Range(8, 10));
+}
+
+// A range that fits in one batch runs directly on the calling thread, as a single call
+TEST(JobSystem, ParallelForSingleBatchRunsInline)
+{
+    JobSystem jobsys{4};
+    const std::thread::id caller = std::this_thread::get_id();
+    std::uint32_t calls {0};
+    bool same_thread = true;
+
+    jobsys.parallelFor(4, 4, [&](std::uint32_t begin, std::uint32_t end){
+        ++calls;                                            // not atomic: only this thread runs it
+        same_thread = same_thread && std::this_thread::get_id() == caller;
+        CHECK(begin == 0);
+        CHECK(end == 4);
+    });
+
+    CHECK(calls == 1);
+    CHECK(same_thread);
+}
+
+// The callable can be a temporary, a named lambda or a const lambda, and can capture by reference
+TEST(JobSystem, ParallelForCallables)
+{
+    JobSystem jobsys{4};
+    std::vector<std::uint32_t> values(1000);
+    for(std::uint32_t i {}; i < 1000; ++i)
+    {
+        values[i] = i;
+    }
+    std::atomic<std::uint32_t> sum{0};
+
+    auto add = [&](std::uint32_t begin, std::uint32_t end){
+        std::uint32_t local {0};
+        for(std::uint32_t k {begin}; k < end; ++k)
+        {
+            local += values[k];
+        }
+        sum.fetch_add(local);
+    };
+    const auto& const_add = add;
+
+    jobsys.parallelFor(1000, 64, add);                     // named lambda
+    jobsys.parallelFor(1000, 64, const_add);               // const lambda
+    jobsys.parallelFor(1000, 64, [&](std::uint32_t begin, std::uint32_t end){ add(begin, end); });   // temporary
+
+    CHECK(sum == 3 * (999 * 1000 / 2));
+}
+
+// Two threads call parallelFor on the same pool at the same time: each one waits only for its
+// own batches, because each call has its own counter
+TEST(JobSystem, ParallelForFromTwoThreads)
+{
+    JobSystem jobsys{4};
+    bool ok_a = true;
+    bool ok_b = true;
+
+    std::thread a([&]{
+        for(std::uint32_t round {}; round < 50; ++round)
+        {
+            ok_a = ok_a && visitsEachIndexOnce(jobsys, 1000, 16);
+        }
+    });
+    std::thread b([&]{
+        for(std::uint32_t round {}; round < 50; ++round)
+        {
+            ok_b = ok_b && visitsEachIndexOnce(jobsys, 777, 10);
+        }
+    });
+    a.join();
+    b.join();
+
+    CHECK(ok_a);
+    CHECK(ok_b);
 }
