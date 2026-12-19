@@ -112,4 +112,9 @@ namespace Swelter
      */
     constexpr std::size_t PAGE_MASK = ENTITY_PAGE_SIZE - 1;
 
+    /**
+     * @brief Cache line size used to avoid false sharing on critical data.
+     */
+    constexpr std::size_t CACHE_LINE_SIZE = 64;
+
 } // namespace Swelter

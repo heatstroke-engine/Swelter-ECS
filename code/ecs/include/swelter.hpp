@@ -19,3 +19,4 @@
 #include <swelter/world.hpp>
 #include <swelter/commandbuffer.hpp>
 #include <swelter/schedule.hpp>
+#include <swelter/concurrency/jobsystem.hpp>

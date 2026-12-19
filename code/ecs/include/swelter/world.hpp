@@ -11,6 +11,8 @@
 #include <swelter/entity_table.hpp>
 #include <swelter/singletonarena.hpp>
 #include <swelter/detail/meta.hpp>
+#include <swelter/concurrency/jobsystem.hpp>
+#include <swelter/concurrency/cpu.hpp>
 #include <algorithm>
 #include <iterator>
 #include <vector>
@@ -18,6 +20,7 @@
 #include <ranges>
 #include <unordered_map>
 #include <atomic>
+#include <mutex>
 
 namespace Swelter
 {
@@ -57,6 +60,9 @@ namespace Swelter
 
             /**
              * @brief Creates an empty world with only the root archetype (ID 0).
+             *
+             * If it is the first live World, it also starts the JobSystem (D-15): the user never
+             * starts or stops the pool by hand.
              */
             World() :
                 table(),
@@ -65,7 +71,42 @@ namespace Swelter
                 singletons(),
                 singleton_arena()
             {
+                // The count and the start of the pool go under the same lock: otherwise two Worlds
+                // created at the same time could both miss the 0 -> 1 step, or one could use the
+                // pool while another is still starting it.
+                {
+                    std::lock_guard lock(pool_lifetime_mutex);
+                    if(++n_worlds == 1)
+                    {
+                        // D-15: one worker per physical core except one, because the thread that
+                        // waits for the jobs also runs them.
+                        const std::uint32_t cores = System::getPhysicalCores();
+                        JobSystem::initialize(cores > 1 ? cores - 1 : 0);
+                    }
+                }
                 findOrCreateArchetype({});
+            }
+
+            /**
+             * @brief Destroys the world, its entities, archetypes and singletons.
+             *
+             * If it is the last live World, it first stops the JobSystem (D-15): the pending jobs
+             * run and the workers are joined. This happens in the body of the destructor, before
+             * the members are destroyed, so no job can still be using the chunks of this World.
+             * @warning The jobs of this World must be finished (wait) before destroying it when
+             *          other Worlds are still alive: then the pool is not stopped here.
+             */
+            ~World()
+            {
+                // Same lock as in the constructor: a World destroyed while another one is created
+                // must not stop the pool that the new one has just counted on.
+                {
+                    std::lock_guard lock(pool_lifetime_mutex);
+                    if(--n_worlds == 0)
+                    {
+                        JobSystem::shutdown();
+                    }
+                }
             }
 
             /**
@@ -932,5 +973,10 @@ namespace Swelter
             std::unordered_map<std::bitset<MAX_COMPONENTS>, ArchetypeId_t> cold_map;    ///< Cold path: archetype of each set of IDs, used when there is no edge.
             std::vector<void*> singletons{};                                            ///< Address of each singleton, indexed by its SingletonRegistry ID. nullptr if it doesn't exist in this World.
             SingletonArena singleton_arena{};                                           ///< Memory of the singletons. Destroys them when the World is destroyed.
+
+            // Lifetime of the JobSystem (D-15). Shared by every World, so both are static.
+            // n_worlds is only read or written with pool_lifetime_mutex locked.
+            inline static std::mutex pool_lifetime_mutex;                               ///< Protects n_worlds and the start and stop of the JobSystem.
+            inline static std::uint32_t n_worlds{0};                                    ///< Live Worlds. 0 -> 1 starts the JobSystem, 1 -> 0 stops it.
     };
 } // namespace Swelter
