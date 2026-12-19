@@ -713,6 +713,28 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - Hace falta que el mundo sea seguro con hilos (#43): el `ChunkPool` global, los registros, `reserveEntity`, la actualización de las queries antes de lanzar los trabajos (D-08) y los singletons, que solo se crean fuera de la ejecución en paralelo (D-14).
   - Lo que queda para las issues de implementación: el número de *workers* por defecto y la API exacta de la iteración paralela y de las barreras.
   - Con 1 hilo, el resultado y el rendimiento tienen que ser los de la fase 2: se mide con un A/B (`ab_benchmarks.ps1`).
+- **Trabajos anidados y profundidad del stack (2026-12-19, #42):**
+  - **Funcionan sin cambiar el pool:** un trabajo puede llamar a `submit` y `wait`, o a `parallelFor`, dentro de su función. Con C2 nunca se quedan todos los hilos bloqueados: el que espera ejecuta trabajos de la cola, incluidos los hijos que acaba de lanzar. Hay dos formas válidas:
+    - el padre usa **su propio contador** y hace `wait` antes de volver;
+    - los hijos usan **el contador del padre** y el padre vuelve sin esperar. Es seguro porque `executeJob` resta 1 al contador como último paso: mientras el padre se ejecuta, su contador no puede llegar a 0, así que todos los hijos se suman antes.
+    - Lo comprueban los tests de estrés de `tests/test_job_system.cpp`, con 0, 1 y 4 *workers*.
+  - **El límite es el stack:** el `wait` que ayuda ejecuta cada trabajo dentro de su propia llamada, así que, si ese trabajo también espera, las esperas se apilan. Con la cola FIFO de B2, el hilo que espera coge el trabajo **más antiguo**, que suele ser otro padre y no uno de sus hijos. Por eso la profundidad crece con **el número de padres en cola**, no con lo anidado que esté el código.
+  - **Medición** (GCC en Linux, 4 *workers*, stack de 8 MB; cada padre hace un `parallelFor(64, 4)` y el hilo principal espera a todos). Profundidad máxima de esperas apiladas en un hilo, en varias ejecuciones:
+
+    | Padres en cola | Profundidad máxima |
+    |---|---|
+    | 100 | 34–60 |
+    | 1 000 | 217–254 |
+    | 10 000 | 2 134–2 451 (≈1,4 MB de stack en debug) |
+    | 100 000 | desborda el stack (*segfault*) |
+
+    - Cada nivel ocupa unos **576 B en debug** (`-O0`) y unos **320 B en release** (`-O2`).
+    - **Con 0 *workers*** sale el peor caso: la profundidad es el número de padres. En un árbol binario (cada trabajo lanza 2 hijos y espera) es el número de hojas: un árbol de profundidad 10 da 1 024 niveles (≈511 KB en debug).
+    - En otros sistemas el stack de cada hilo es menor: **1 MB por defecto en Windows** (opción `/STACK` del enlazador de MSVC) y 512 KB en los hilos secundarios de macOS. Ahí el límite llega antes (no medido).
+  - **Lectura:**
+    - En Swelter, los padres serán los sistemas que lance el planificador (#45), y cada uno hará su `parallelFor` sobre los chunks (#44): decenas de padres, no miles. La profundidad se queda en decenas de niveles y no hay problema. Por eso los tests anidados usan pocos padres a propósito.
+    - Se probó a que el hilo que espera coja el trabajo **más nuevo** en vez del más antiguo: 10 000 padres → 108 niveles y 100 000 → 998. Lo reduce pero no lo quita, y cambia el orden de la cola para todos. **Descartado:** la solución de verdad es **B3** (*work stealing*), donde cada hilo saca primero lo último que metió en su propia cola (LIFO), es decir, sus propios hijos, y solo roba lo más antiguo de las colas de otros. Es otro argumento para B3, junto al de los E-cores (G).
+    - Se mantiene la regla de esperar a todos los trabajos antes de destruir el pool: si un trabajo pendiente lanza hijos mientras el pool se destruye, salta la aserción de `enqueue`. Con D-15 no pasa en la práctica, porque el pool se destruye con el último `World` y cada sistema espera a sus trabajos antes de volver.
 
 ### D-15 — `JobSystem`: un pool por proceso con ciclo de vida gestionado por el `World`
 - **Estado / Fase / Fecha:** Aceptada · Fase 3 · 2026-12-16
@@ -751,8 +773,8 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
     - en cualquier otra plataforma, o si la consulta falla, se usa `hardware_concurrency()` como respaldo (y, si devuelve 0, se trata como 1 núcleo).
     - En la máquina de medida (D-01), 8 P-cores con HT y 12 E-cores son 20 físicos y 28 lógicos, así que por defecto serían 19 *workers*; para la curva limpia de D-10 G el benchmark fija el número.
   - Con un solo núcleo, el valor por defecto es 0 *workers*: todo lo ejecuta el hilo que espera (paso 4 del job system).
-  - **Tests:** cada test que crea un `World` arranca el pool y lo para al destruirlo; para probar otro número de hilos, se fija la configuración antes de crear el mundo. Los tests del propio pool, que no usan `World`, crean sus pools directamente: cuando está definida la macro **`SWELTER_TESTING`**, el `JobSystem` expone un **constructor público** como el de los pasos 1 a 4 (con el número de *workers*), y el destructor hace la parada. Así pueden crear pools de 0, 1, 4 u 8 *workers* sin tocar el global.
-    - `SWELTER_TESTING` solo la define el target `hsecs_tests` en CMake. No se usa `SWELTER_DEBUG`, porque esa macro está activa en las builds de debug de los usuarios (D-12) y les abriría el constructor, rompiendo la regla de "uno por proceso".
+  - **Tests:** cada test que crea un `World` arranca el pool y lo para al destruirlo; para probar otro número de hilos, se fija la configuración antes de crear el mundo. Los tests del propio pool, que no usan `World`, crean sus pools directamente: cuando está definida la macro **`SWELTER_TEST`**, el `JobSystem` expone un **constructor público** como el de los pasos 1 a 4 (con el número de *workers*), y el destructor hace la parada. Así pueden crear pools de 0, 1, 4 u 8 *workers* sin tocar el global.
+    - `SWELTER_TEST` solo la define el target `hsecs_tests` en CMake. No se usa `SWELTER_DEBUG`, porque esa macro está activa en las builds de debug de los usuarios (D-12) y les abriría el constructor, rompiendo la regla de "uno por proceso".
     - Se descarta una clase amiga de acceso para tests: obligaría a pasar por el global y a iniciarlo y pararlo en cada test, cuando lo que se prueba es el pool en sí.
     - Todas las unidades de compilación del ejecutable de tests ven la misma macro, así que la clase es la misma en todo ese programa.
   - **Benchmarks:** se mantiene un `World` vivo durante toda la medición. Si no, cada iteración que crea y destruye un mundo pagaría arrancar y parar todos los hilos, y eso no es lo que se quiere medir.

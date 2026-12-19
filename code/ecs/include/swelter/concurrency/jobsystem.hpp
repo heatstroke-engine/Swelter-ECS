@@ -1,5 +1,11 @@
 #pragma once
 
+/**
+ * @file jobsystem.hpp
+ * @brief Job system: a pool of worker threads with a shared job queue, counters to wait for groups
+ *        of jobs, and parallelFor (D-10, D-15).
+ */
+
 #include <swelter/assert.hpp>
 #include <swelter/config.hpp>
 #include <atomic>
@@ -19,9 +25,22 @@ namespace Swelter
         #pragma warning(push)
         #pragma warning(disable: 4324)
     #endif
+    /**
+     * @brief Number of pending jobs of a group, used to wait for them (JobSystem::wait).
+     *
+     * JobSystem::submit adds 1 before the job is queued, and the thread that runs the job subtracts 1
+     * as the very last thing it does with it, so the count can't reach 0 while a job of the group
+     * is still running. Several threads can submit to the same counter at the same time, and a
+     * counter can be reused for several rounds.
+     *
+     * Aligned to its own cache line: every job of the group writes it, and sharing the line with other
+     * data would slow that data down on every core (false sharing). Not copyable, like the atomic.
+     * @warning It must outlive every job submitted with it: wait on it before destroying it. In debug
+     *          builds the destructor checks that no job is pending.
+     */
     struct alignas(CACHE_LINE_SIZE) JobCounter
     {
-        std::atomic<std::uint32_t> pending{ 0 };
+        std::atomic<std::uint32_t> pending{ 0 };    ///< Jobs submitted with this counter that haven't finished yet.
 
         #if SWELTER_DEBUG
             ~JobCounter()
@@ -34,36 +53,91 @@ namespace Swelter
         #pragma warning(pop)
     #endif
 
+    /**
+     * @brief A unit of work: a function, its context and a range [begin, end).
+     *
+     * fn is a plain function pointer, so it can't capture: everything it needs comes through ctx.
+     * Whatever ctx points to must live until the wait on the counter of the job returns.
+     */
     struct Job
     {
-        void (*fn)(void* ctx, std::uint32_t begin, std::uint32_t end);
-        void* ctx;
-        std::uint32_t begin;
-        std::uint32_t end;
-        JobCounter* counter {nullptr};
+        void (*fn)(void* ctx, std::uint32_t begin, std::uint32_t end);     ///< Function to run, called as fn(ctx, begin, end).
+        void* ctx;                                                          ///< Data of the job, owned by whoever submits it.
+        std::uint32_t begin;                                                ///< First index of the range of the job.
+        std::uint32_t end;                                                  ///< One past the last index of the range of the job.
+        JobCounter* counter {nullptr};                                      ///< Counter of the group of the job. JobSystem::submit sets it.
 
+        /**
+         * @brief Runs the job: fn(ctx, begin, end).
+         */
         void operator()()
         {
             fn(ctx, begin, end);
         }
     };
 
+    /**
+     * @brief Pool of worker threads that run jobs from a shared FIFO queue (D-10, B2).
+     *
+     * There is one pool per process (D-15): the World starts it when the first World is created and
+     * stops it when the last one is destroyed, and the code that uses it gets it with get(). Tests
+     * create their own pools with the public constructor that SWELTER_TEST enables.
+     *
+     * The thread that waits for a group of jobs runs queued jobs meanwhile (D-10, C2), so the pool
+     * also works with 0 workers: then every job runs on the thread that waits.
+     *
+     * Rules for the jobs:
+     * - Whatever a job uses must live until the wait on its counter returns.
+     * - A job can submit other jobs: with a counter of its own, waiting for them before it returns
+     *   (for example a parallelFor inside a job), or with the counter of the job itself, without
+     *   waiting.
+     * - A job may only block on wait. Blocking on something that only another job can release (a
+     *   mutex, a flag) can hang the pool: the job that releases it may be queued behind it.
+     * - Wait for the jobs that submit other jobs before destroying the pool: submitting while it is
+     *   being destroyed is an error.
+     *
+     * submit, wait and parallelFor are thread-safe, also from inside a job.
+     * @warning A wait that runs a job which also waits nests on the same stack. With the shared FIFO
+     *          queue a waiting thread takes the oldest job, often another parent instead of one of its
+     *          children, so the nesting grows with the number of parent jobs in the queue (measured in
+     *          D-10). Keep them in the tens. Work stealing (D-10, B3) removes this limit.
+     */
     class JobSystem
     {
         friend struct std::default_delete<JobSystem>;
 
         public:
             #ifdef SWELTER_TEST
+                /**
+                 * @brief Starts worker_count worker threads. With 0, every job runs on a thread that waits.
+                 * @note Public only in the tests (SWELTER_TEST), so they can create pools of any size.
+                 */
                 explicit JobSystem(const std::uint32_t worker_count);
+
+                /**
+                 * @brief Stops the pool: the workers run the jobs left in the queue and are joined. With 0
+                 *        workers, the jobs left run on the calling thread.
+                 * @note Public only in the tests (SWELTER_TEST).
+                 */
                 ~JobSystem();
             #endif
 
+            /**
+             * @brief Creates the pool of the process with worker_count workers (D-15).
+             *
+             * Called by the World when the first World is created. Asserts if the pool already exists.
+             */
             inline static void initialize(const std::uint32_t worker_count)
             {
                 SWELTER_ASSERT(instance == nullptr, "Already one JobSystem instance.");
 
                 instance.reset(new JobSystem(worker_count));
             }
+            /**
+             * @brief Destroys the pool of the process (see ~JobSystem).
+             *
+             * Called by the World when the last World is destroyed. Asserts if there is no pool.
+             */
             inline static void shutdown()
             {
                 SWELTER_ASSERT(instance != nullptr, "JobSystem instance is nullptr");
@@ -71,6 +145,9 @@ namespace Swelter
                 instance.reset(nullptr);
             }
 
+            /**
+             * @brief The pool of the process. Asserts if it doesn't exist (no World is alive).
+             */
             inline static JobSystem& get()
             {
                 SWELTER_ASSERT(instance != nullptr, "Get called on a null instance");
@@ -95,10 +172,29 @@ namespace Swelter
             template<typename F>
             void parallelFor(std::uint32_t n, std::uint32_t batch_size, F&& f);
 
+            /**
+             * @brief Queues job, as part of the group of counter, to run on a worker or on a thread
+             *        that waits.
+             *
+             * Adds 1 to counter before the job is queued, so a wait on counter can't return before the
+             * job has finished.
+             * @param job The job. Its counter is set to &counter.
+             * @param counter Counter of the group. It must outlive the job.
+             */
             void submit(Job job, JobCounter& counter);
 
+            /**
+             * @brief Returns when every job of counter has finished.
+             *
+             * While it waits, the calling thread runs queued jobs of any counter (D-10, C2), and yields
+             * when the queue is empty. When it returns, everything the jobs of counter wrote is visible
+             * to the calling thread.
+             */
             void wait(const JobCounter& counter);
 
+            /**
+             * @brief Number of worker threads, not counting the threads that wait.
+             */
             std::uint32_t workerCount() const noexcept;
 
             JobSystem(const JobSystem&) = delete;
@@ -107,24 +203,48 @@ namespace Swelter
 
         private:
             #ifndef SWELTER_TEST
+                /**
+                 * @brief Starts worker_count worker threads. With 0, every job runs on a thread that waits.
+                 * @note Private (D-15): the pool is created only through initialize().
+                 */
                 explicit JobSystem(const std::uint32_t worker_count);
+
+                /**
+                 * @brief Stops the pool: the workers run the jobs left in the queue and are joined. With 0
+                 *        workers, the jobs left run on the calling thread.
+                 */
                 ~JobSystem();
             #endif
+
+            /**
+             * @brief Pushes job to the back of the queue and wakes one worker.
+             */
             void enqueue(const Job& job);
-            
+
+            /**
+             * @brief Takes the oldest job of the queue, if there is one, without sleeping.
+             * @return Whether a job was taken into @p job.
+             */
             bool checkForJob(Job& job);
 
+            /**
+             * @brief Runs job and then subtracts 1 from its counter, the last thing done with the job.
+             */
             void executeJob(Job&);
 
+            /**
+             * @brief Loop of a worker: sleeps until there are jobs or the pool stops, and runs the jobs
+             *        outside the mutex. Returns when the pool stops and the queue is empty.
+             */
             void workerLoop();
 
-            static std::unique_ptr<JobSystem> instance;
+            static std::unique_ptr<JobSystem> instance;     ///< The pool of the process (D-15). nullptr while no World is alive.
 
-            std::vector<std::thread> workers;
-            std::deque<Job> queue;
-            std::mutex mutex;
-            std::condition_variable wake;
-            bool stop {false};
+            std::vector<std::thread> workers;               ///< Worker threads.
+            std::deque<Job> queue;                          ///< Pending jobs, oldest first. Protected by mutex.
+            std::mutex mutex;                               ///< Protects queue and stop.
+            std::condition_variable wake;                   ///< Wakes the workers when a job is queued or the pool stops.
+            bool stop {false};                              ///< Set by the destructor: the workers return once the queue is empty.
     };
 
     inline  std::unique_ptr<JobSystem> JobSystem::instance = nullptr;
@@ -284,4 +404,4 @@ namespace Swelter
         }
     }
 
-} // namespace Swelter
+} // namespace Swelter

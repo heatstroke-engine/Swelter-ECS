@@ -544,3 +544,228 @@ TEST(JobSystem, ParallelForFromTwoThreads)
     CHECK(ok_a);
     CHECK(ok_b);
 }
+
+
+// ---------------------------------------------------------------------------------------------
+// Stress: jobs that submit other jobs, and many small jobs
+// ---------------------------------------------------------------------------------------------
+
+namespace
+{
+    // Context of parentWithParallelFor: child k of parent p is visits[p * CHILDREN + k]
+    struct NestedForContext
+    {
+        static constexpr std::uint32_t CHILDREN = 64;
+
+        JobSystem* jobsys;
+        std::vector<std::atomic<std::uint32_t>>* visits;
+    };
+
+    // Job function: each parent of its range runs a parallelFor over its children, so the job
+    // waits for other jobs inside it
+    void parentWithParallelFor(void* ctx, std::uint32_t begin, std::uint32_t end)
+    {
+        auto& c = *static_cast<NestedForContext*>(ctx);
+        for(std::uint32_t p {begin}; p < end; ++p)
+        {
+            c.jobsys->parallelFor(NestedForContext::CHILDREN, 4, [&](std::uint32_t child_begin, std::uint32_t child_end){
+                for(std::uint32_t k {child_begin}; k < child_end; ++k)
+                {
+                    (*c.visits)[p * NestedForContext::CHILDREN + k].fetch_add(1);
+                }
+            });
+        }
+    }
+
+    // Node of a binary tree of jobs: it counts itself and, if depth > 0, submits its two
+    // children with a local counter and waits for them
+    struct TreeNode
+    {
+        JobSystem* jobsys;
+        std::atomic<std::uint32_t>* nodes;
+        std::uint32_t depth;
+    };
+
+    // Job function of a TreeNode. The children and their counter are locals: wait keeps them
+    // alive until the children have finished.
+    void treeJob(void* ctx, std::uint32_t, std::uint32_t)
+    {
+        const auto& node = *static_cast<TreeNode*>(ctx);
+        node.nodes->fetch_add(1);
+        if(node.depth == 0)
+        {
+            return;
+        }
+
+        TreeNode left{node.jobsys, node.nodes, node.depth - 1};
+        TreeNode right{node.jobsys, node.nodes, node.depth - 1};
+        JobCounter children;
+        node.jobsys->submit(Job{treeJob, &left, 0, 1}, children);
+        node.jobsys->submit(Job{treeJob, &right, 0, 1}, children);
+        node.jobsys->wait(children);
+    }
+
+    // Context shared by the parents and children of ChildrenShareParentCounter: each parent
+    // submits CHILDREN jobs with the counter of the parents and returns without waiting
+    struct SharedCounterContext
+    {
+        static constexpr std::uint32_t CHILDREN = 10;
+
+        JobSystem* jobsys;
+        JobCounter* counter;
+        std::atomic<std::uint32_t> children_run{0};
+    };
+
+    // Job function: a child of sharedCounterParent
+    void sharedCounterChild(void* ctx, std::uint32_t, std::uint32_t)
+    {
+        static_cast<SharedCounterContext*>(ctx)->children_run.fetch_add(1);
+    }
+
+    // Job function: submits its children with its own counter and returns
+    void sharedCounterParent(void* ctx, std::uint32_t, std::uint32_t)
+    {
+        auto& c = *static_cast<SharedCounterContext*>(ctx);
+        for(std::uint32_t i {}; i < SharedCounterContext::CHILDREN; ++i)
+        {
+            c.jobsys->submit(Job{sharedCounterChild, &c, i, i + 1}, *c.counter);
+        }
+    }
+
+    // Context of parentRecordingThread: the pool and where each job records its thread
+    struct NestedThreadContext
+    {
+        JobSystem* jobsys;
+        ThreadCheck* check;
+    };
+
+    // Job function: records its thread and runs a parallelFor whose batches record theirs
+    void parentRecordingThread(void* ctx, std::uint32_t begin, std::uint32_t end)
+    {
+        auto& c = *static_cast<NestedThreadContext*>(ctx);
+        recordThread(c.check, begin, end);
+        c.jobsys->parallelFor(64, 4, [&](std::uint32_t child_begin, std::uint32_t child_end){
+            recordThread(c.check, child_begin, child_end);
+        });
+    }
+}
+
+// A job can run a parallelFor inside it: the thread that waits for the children runs them
+// itself (wait helps), so it doesn't hang with 0 or 1 workers either.
+// Few parents on purpose: with the shared queue every wait can run another parent inside it,
+// so the stack grows with the parents in the queue (measured in D-10).
+TEST(JobSystem, NestedParallelFor)
+{
+    constexpr std::uint32_t PARENTS = 100;
+    for(std::uint32_t workers : {0u, 1u, 4u})
+    {
+        JobSystem jobsys{workers};
+        std::vector<std::atomic<std::uint32_t>> visits(PARENTS * NestedForContext::CHILDREN);
+        NestedForContext context{&jobsys, &visits};
+        JobCounter counter;
+
+        for(std::uint32_t p {}; p < PARENTS; ++p)
+        {
+            jobsys.submit(Job{parentWithParallelFor, &context, p, p + 1}, counter);
+        }
+        jobsys.wait(counter);
+
+        bool all_once = true;
+        for(const std::atomic<std::uint32_t>& v : visits)
+        {
+            all_once = all_once && v.load() == 1;
+        }
+        REQUIRE(all_once, "a child of a nested parallelFor was visited 0 or several times");
+        CHECK(counter.pending == 0);
+    }
+}
+
+// A binary tree of jobs where every node waits for its two children: 2^(DEPTH + 1) - 1 jobs.
+// Small depth on purpose: with 0 workers the nesting of waits reaches the number of leaves.
+TEST(JobSystem, NestedTree)
+{
+    constexpr std::uint32_t DEPTH = 6;
+    for(std::uint32_t workers : {0u, 1u, 4u})
+    {
+        JobSystem jobsys{workers};
+        std::atomic<std::uint32_t> nodes{0};
+        TreeNode root{&jobsys, &nodes, DEPTH};
+        JobCounter counter;
+
+        jobsys.submit(Job{treeJob, &root, 0, 1}, counter);
+        jobsys.wait(counter);
+
+        CHECK(nodes == (1u << (DEPTH + 1)) - 1);
+        CHECK(counter.pending == 0);
+    }
+}
+
+// Children can use the counter of their parent: the parent submits them and returns without
+// waiting. The counter can't reach 0 too early, because each child adds 1 before its parent
+// subtracts its own, so the outer wait returns only when parents and children have finished.
+TEST(JobSystem, ChildrenShareParentCounter)
+{
+    constexpr std::uint32_t PARENTS = 100;
+    for(std::uint32_t workers : {0u, 1u, 4u})
+    {
+        JobSystem jobsys{workers};
+        JobCounter counter;
+        SharedCounterContext context{&jobsys, &counter};
+
+        for(std::uint32_t p {}; p < PARENTS; ++p)
+        {
+            jobsys.submit(Job{sharedCounterParent, &context, p, p + 1}, counter);
+        }
+        jobsys.wait(counter);
+
+        CHECK(context.children_run == PARENTS * SharedCounterContext::CHILDREN);
+        CHECK(counter.pending == 0);
+    }
+}
+
+// With 0 workers, nested jobs also run on the thread that waits
+TEST(JobSystem, NestedRunsOnWaitingThreadZeroWorkers)
+{
+    JobSystem jobsys{0};
+    ThreadCheck check;
+    check.expected = std::this_thread::get_id();
+    NestedThreadContext context{&jobsys, &check};
+    JobCounter counter;
+
+    for(std::uint32_t p {}; p < 10; ++p)
+    {
+        jobsys.submit(Job{parentRecordingThread, &context, p, p + 1}, counter);
+    }
+    jobsys.wait(counter);
+
+    CHECK(counter.pending == 0);
+    CHECK(check.other_thread == 0);
+}
+
+// Many small jobs: 4 threads submit 25 000 jobs of one element each to the same counter
+TEST(JobSystem, ManySmallJobs)
+{
+    constexpr std::uint32_t JOBS_PER_THREAD = 25000;
+    std::atomic<std::uint32_t> sum{0};
+    JobSystem jobsys{4};
+    JobCounter counter;
+
+    auto submitter = [&]{
+        for(std::uint32_t i {}; i < JOBS_PER_THREAD; ++i)
+        {
+            jobsys.submit(Job{addRangeSize, &sum, i, i + 1}, counter);
+        }
+    };
+    std::thread t1(submitter);
+    std::thread t2(submitter);
+    std::thread t3(submitter);
+    std::thread t4(submitter);
+    t1.join();
+    t2.join();
+    t3.join();
+    t4.join();
+    jobsys.wait(counter);
+
+    CHECK(sum == 4 * JOBS_PER_THREAD);
+    CHECK(counter.pending == 0);
+}
