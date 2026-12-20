@@ -39,7 +39,8 @@
  * and `hsecs_benchmarks_64`).
  *
  * It must be a power of 2 (checked at compile time). Every translation unit of a program must see
- * the same value: the ChunkPool is shared, so mixing sizes would break the One Definition Rule.
+ * the same value: Chunk, ChunkPool and Archetype are defined with CHUNK_SIZE, so mixing sizes would
+ * break the One Definition Rule.
  * It also sets the size of the blocks of the CommandArena, which uses CHUNK_SIZE.
  * @see CHUNK_SIZE
  */

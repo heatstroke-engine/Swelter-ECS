@@ -764,7 +764,7 @@ namespace Swelter
 
                 if(it == cold_map.end())
                 {
-                    archetypes.emplace_back(std::make_unique<Archetype>(sorted_ids,ids_bitset));
+                    archetypes.emplace_back(std::make_unique<Archetype>(sorted_ids,ids_bitset, chunk_pool));
                     ret = static_cast<ArchetypeId_t>(archetypes.size() - 1);
                     cold_map.emplace(ids_bitset, ret);
                 }
@@ -969,6 +969,7 @@ namespace Swelter
             }
 
             EntityTable table{};                                                        ///< Generation and location of every entity.
+            ChunkPool chunk_pool{};                                                     ///< Chunks of this World's archetypes. Declared before archetypes, so it is destroyed after them.
             std::vector<std::unique_ptr<Archetype> > archetypes{};                      ///< All archetypes, indexed by ID. unique_ptr keeps their address stable when the vector grows.
             std::unordered_map<std::bitset<MAX_COMPONENTS>, ArchetypeId_t> cold_map;    ///< Cold path: archetype of each set of IDs, used when there is no edge.
             std::vector<void*> singletons{};                                            ///< Address of each singleton, indexed by its SingletonRegistry ID. nullptr if it doesn't exist in this World.

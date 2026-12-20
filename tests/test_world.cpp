@@ -5,6 +5,8 @@
 
 #include "common.hpp"
 
+#include <thread>
+
 // World: archetype lookup and graph edges (needs the debug-only accessors)
 TEST(World, Graph)
 {
@@ -792,3 +794,84 @@ TEST(World, AddNonAssignable)
     CHECK(Fixed::alive == alive_before);
 }
 
+
+// Each World has its own ChunkPool (#43): several Worlds can change their entities at the same time
+// from different threads. Each thread creates and destroys enough entities to take and return many
+// chunks, in several rounds, so the pools reuse their free chunks. With a single global pool,
+// ThreadSanitizer reports a data race in its free list.
+TEST(World, SeparateWorldsInParallel)
+{
+    constexpr std::size_t WORLDS = 4;
+    constexpr std::size_t ROUNDS = 3;
+    constexpr std::size_t ENTITIES = 5000;     // About 6 chunks of Position + Health per World
+
+    // The checks run on the main thread, after the join: CHECK isn't meant to be called from other threads
+    std::array<std::size_t, WORLDS> wrong_values{};
+    std::array<std::size_t, WORLDS> wrong_alive{};
+
+    auto work = [&](std::size_t t)
+    {
+        Swelter::World w;
+        const float tag = static_cast<float>(t);
+
+        for (std::size_t round{}; round < ROUNDS; ++round)
+        {
+            std::vector<Swelter::Entity> es;
+            es.reserve(ENTITIES);
+            for (std::size_t i{}; i < ENTITIES; ++i)
+            {
+                es.push_back(w.create(Position{ static_cast<float>(i), tag }, Health{ static_cast<float>(round) }));
+            }
+
+            // Destroy the even ones: rows move to fill the holes and the last chunks go back to the pool
+            for (std::size_t i{}; i < ENTITIES; i += 2)
+            {
+                w.destroy(es[i]);
+            }
+
+            // The odd ones keep their values, which belong to this World and this round
+            for (std::size_t i{ 1 }; i < ENTITIES; i += 2)
+            {
+                if (!w.valid(es[i]))
+                {
+                    ++wrong_alive[t];
+                    continue;
+                }
+                const Position& p = w.get<Position>(es[i]);
+                if (p.x != static_cast<float>(i) || p.y != tag || w.get<Health>(es[i]).h != static_cast<float>(round))
+                {
+                    ++wrong_values[t];
+                }
+            }
+
+            // Destroy the rest: every chunk goes back to the pool, and the next round takes them again
+            for (std::size_t i{ 1 }; i < ENTITIES; i += 2)
+            {
+                w.destroy(es[i]);
+            }
+            for (const Swelter::Entity e : es)
+            {
+                if (w.valid(e))
+                {
+                    ++wrong_alive[t];
+                }
+            }
+        }
+    };
+
+    std::array<std::thread, WORLDS> threads;
+    for (std::size_t t{}; t < WORLDS; ++t)
+    {
+        threads[t] = std::thread(work, t);
+    }
+    for (auto& thread : threads)
+    {
+        thread.join();
+    }
+
+    for (std::size_t t{}; t < WORLDS; ++t)
+    {
+        CHECK(wrong_values[t] == 0, "An entity has values of another World or another round");
+        CHECK(wrong_alive[t] == 0, "An entity is alive when it shouldn't, or the other way round");
+    }
+}

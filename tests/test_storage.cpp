@@ -5,23 +5,25 @@
 
 #include "common.hpp"
 
-// Chunk pool. Runs first (Storage is the first suite in tests/main.cpp): the counters assume a pool that has never been used
+// Chunk pool. Each test has its own pool, so the counters start at 0 whatever ran before
 TEST(Storage, ChunkPool)
 {
+    Swelter::ChunkPool pool;
+
     // LIFO reuse: a returned chunk is the next one handed out
-    Swelter::Chunk* first = Swelter::ChunkPool::allocate();
-    Swelter::ChunkPool::deallocate(first);
-    Swelter::Chunk* reused = Swelter::ChunkPool::allocate();
+    Swelter::Chunk* first = pool.allocate();
+    pool.deallocate(first);
+    Swelter::Chunk* reused = pool.allocate();
     CHECK(first == reused);
-    CHECK(Swelter::ChunkPool::ownedCount() == 1);
-    CHECK(Swelter::ChunkPool::freeCount() == 0);
-    Swelter::ChunkPool::deallocate(reused);
+    CHECK(pool.ownedCount() == 1);
+    CHECK(pool.freeCount() == 0);
+    pool.deallocate(reused);
 
     // Alignment and no overlap between any pair of chunks
     std::array<Swelter::Chunk*, 5> chunks;
     for (auto& chunk : chunks)
     {
-        chunk = Swelter::ChunkPool::allocate();
+        chunk = pool.allocate();
     }
 
     for (std::size_t i{}; i < chunks.size(); ++i)
@@ -37,26 +39,28 @@ TEST(Storage, ChunkPool)
     }
 
     // Counters: the first chunk was reused, so only 5 were ever allocated
-    CHECK(Swelter::ChunkPool::ownedCount() == chunks.size());
-    CHECK(Swelter::ChunkPool::freeCount() == 0);
+    CHECK(pool.ownedCount() == chunks.size());
+    CHECK(pool.freeCount() == 0);
 
     for (std::size_t i{}; i < 4; ++i)
     {
-        Swelter::ChunkPool::deallocate(chunks[i]);
+        pool.deallocate(chunks[i]);
     }
-    CHECK(Swelter::ChunkPool::ownedCount() == 5);
-    CHECK(Swelter::ChunkPool::freeCount() == 4);
+    CHECK(pool.ownedCount() == 5);
+    CHECK(pool.freeCount() == 4);
 
     // Allocating again must reuse a free chunk, not allocate a new one
-    chunks[0] = Swelter::ChunkPool::allocate();
-    CHECK(Swelter::ChunkPool::ownedCount() == 5);
-    CHECK(Swelter::ChunkPool::freeCount() == 3);
+    chunks[0] = pool.allocate();
+    CHECK(pool.ownedCount() == 5);
+    CHECK(pool.freeCount() == 3);
 }
 
 // Layout, archetype rows and columns, removeRow and the archetype destructor.
-// Runs right after ChunkPool: it relies on the chunks that test left in the pool
+// The pool is declared before the archetypes, so it is destroyed after them (as in World)
 TEST(Storage, Archetype)
 {
+    Swelter::ChunkPool pool;
+
     Swelter::CmpRegistry::registerComponents<Position, Health>();
     std::vector<Swelter::ComponentInfo> g;
     g.push_back(Swelter::CmpRegistry::info<Position>());
@@ -69,7 +73,7 @@ TEST(Storage, Archetype)
     // Archetype: chunks are only requested when the first row arrives
     std::vector<Swelter::CmpId_t> ids = { Swelter::CmpRegistry::id<Position>(),Swelter::CmpRegistry::id<Health>() };
     std::ranges::sort(ids);
-    Swelter::Archetype arch{ ids };
+    Swelter::Archetype arch{ ids, pool };
     const std::uint32_t capacity = arch.layout.capacity;
     CHECK(arch.getChunks().empty());
     CHECK(arch.bitset.test(Swelter::CmpRegistry::id<Position>()));
@@ -91,9 +95,9 @@ TEST(Storage, Archetype)
     CHECK(arch.getChunks().size() == 2);
     CHECK(arch.getChunks()[1].count == 1);
 
-    // The archetype took its 2 chunks from the free list of the pool (5 owned, 3 free before)
-    CHECK(Swelter::ChunkPool::ownedCount() == 5);
-    CHECK(Swelter::ChunkPool::freeCount() == 1);
+    // The archetype took its 2 chunks from its pool, which was empty: both are new
+    CHECK(pool.ownedCount() == 2);
+    CHECK(pool.freeCount() == 0);
 
     // Entity column: each row holds the entity it was added with
     for (std::size_t c{}; c < arch.getChunks().size(); ++c)
@@ -137,7 +141,7 @@ TEST(Storage, Archetype)
                                                          Swelter::CmpRegistry::id<Health>(),
                                                          Swelter::CmpRegistry::id<Name>() };
     std::ranges::sort(rm_ids);
-    Swelter::Archetype rm_arch{ rm_ids };
+    Swelter::Archetype rm_arch{ rm_ids, pool };
     const std::uint32_t rm_cap = rm_arch.layout.capacity;
 
     // Full chunk 0 plus 2 rows in chunk 1. Row data depends on the entity, so a moved row can be recognised
@@ -151,7 +155,7 @@ TEST(Storage, Archetype)
     }
     CHECK(rm_arch.getChunks().size() == 2);
     CHECK(rm_arch.getChunks()[1].count == 2);
-    const std::size_t free_before = Swelter::ChunkPool::freeCount();
+    const std::size_t free_before = pool.freeCount();
 
     // 1. Remove a middle row: the last row of the last chunk (entity rm_rows - 1) fills the hole
     std::optional<Swelter::Entity> moved = rm_arch.removeRow(0, 5);
@@ -170,7 +174,7 @@ TEST(Storage, Archetype)
     CHECK(!rm_arch.removeRow(1, 0).has_value());
     CHECK(rm_arch.getChunks().size() == 1);
     CHECK(rm_arch.getChunks()[0].count == rm_cap);
-    CHECK(Swelter::ChunkPool::freeCount() == free_before + 1);
+    CHECK(pool.freeCount() == free_before + 1);
 
     // 3. Remove the last row of chunk 0: nothing moves
     CHECK(!rm_arch.removeRow(0, rm_cap - 1).has_value());
@@ -191,7 +195,7 @@ TEST(Storage, Archetype)
         std::vector<Swelter::CmpId_t> tr_ids = { Swelter::CmpRegistry::id<Position>(),
                                                              Swelter::CmpRegistry::id<Tracked>() };
         std::ranges::sort(tr_ids);
-        Swelter::Archetype tr_arch{ tr_ids };
+        Swelter::Archetype tr_arch{ tr_ids, pool };
         const std::uint32_t tr_cap = tr_arch.layout.capacity;
 
         // 2 full chunks and 3 rows in a third one
@@ -212,11 +216,11 @@ TEST(Storage, Archetype)
         tr_arch.removeRow(2, tr_arch.getChunks()[2].count - 1);    // last row, nothing moves
         CHECK(Tracked::alive == static_cast<int>(tr_rows) - 2);
 
-        free_before_dtor = Swelter::ChunkPool::freeCount();
+        free_before_dtor = pool.freeCount();
         dtor_chunks = tr_arch.getChunks().size();
     }
     CHECK(Tracked::alive == 0);
-    CHECK(Swelter::ChunkPool::freeCount() == free_before_dtor + dtor_chunks);
+    CHECK(pool.freeCount() == free_before_dtor + dtor_chunks);
 }
 
 // Entity table: reserve, release, pages, free list, isAlive and place
@@ -329,11 +333,12 @@ TEST(Storage, EntityTable)
 // Entity table + archetype by hand, without the world
 TEST(Storage, TableArchetypeIntegration)
 {
+    Swelter::ChunkPool pool;    // Before the archetype, so it is destroyed after it
     {
         std::vector<Swelter::CmpId_t> it_ids = { Swelter::CmpRegistry::id<Position>(),
                                                              Swelter::CmpRegistry::id<Name>() };
         std::ranges::sort(it_ids);
-        Swelter::Archetype it_arch{ it_ids };
+        Swelter::Archetype it_arch{ it_ids, pool };
         const Swelter::ArchetypeId_t it_arch_id = 0;
         Swelter::EntityTable it_table;
 

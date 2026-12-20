@@ -42,7 +42,6 @@
 namespace
 {
     // Order of the suites: from the lowest layer up, so a failure in the storage shows first.
-    // Storage also has to run first because its chunk pool counters assume an unused pool.
     // A suite that is not listed runs after these ones.
     constexpr std::array<std::string_view, 8> SUITE_ORDER = { "Storage", "World", "Query", "CommandBuffer", "Schedule", "Singleton", "JobSystem", "Registry" };
 
