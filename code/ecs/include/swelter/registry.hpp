@@ -10,6 +10,7 @@
 #include <swelter/detail/meta.hpp>
 #include <type_traits>
 #include <vector>
+#include <array>
 #include <algorithm>
 #include <memory>
 #include <utility>
@@ -36,6 +37,8 @@ namespace Swelter
         void (*destroy)(void*) = nullptr;                   ///< Calls the destructor of the object at the given address.
         void (*move_construct)(void*, void*) = nullptr;     ///< Move-constructs into the first address from the object at the second one.
         void (*move_assign)(void*,void*) = nullptr;         ///< Move-assigns the object at the second address into the first one. If T can't be assigned, destroys the first one and move-constructs it again.
+
+        bool valid                  {false};    ///< True once the component is registered: makeCMPInfo() sets it. The free slots of the registry keep false.
     };
 
     /**
@@ -67,7 +70,8 @@ namespace Swelter
                     std::destroy_at(static_cast<T*>(to));
                     std::construct_at(static_cast<T*>(to), std::move(*static_cast<T*>(from)));
                 }
-            })
+            }),
+            .valid = true
         };
     }
 
@@ -96,7 +100,15 @@ namespace Swelter
      * Any C++ type that satisfies Component can be used without declaring it first:
      * the first time it is used it gets the next free ID (a counter), so IDs are small and dense.
      * @note IDs depend on the order of first use. They are not constexpr and are not stable between runs.
-     * @warning Not thread-safe: register all the components before starting any parallel work.
+     * @note Thread-safe: components can be registered from any thread, also while jobs are running
+     *       (for example, a command buffer that creates an entity with a new component).
+     *       - The same type from two threads: its ID is kept in a function-local static, whose
+     *         initialization the compiler synchronizes, so only one thread registers it and the
+     *         others wait for it.
+     *       - Two different types at the same time: each one takes its slot with an atomic counter,
+     *         so they never get the same ID.
+     *       - The table has a fixed size (MAX_COMPONENTS) and never reallocates, so reading it
+     *         (info()) needs no lock.
      */
     struct CmpRegistry
     {
@@ -130,11 +142,12 @@ namespace Swelter
          * @brief Returns the information of the component with ID @p id.
          * @param id ID of an already registered component.
          * @return A copy of its ComponentInfo.
-         * @pre `id < count()`.
+         * @pre @p id was returned by id() (checked only in debug).
          */
         static ComponentInfo info(CmpId_t id)
         {
             SWELTER_ASSERT(id < cmpinfo().size(), "Out of bounds id");
+            SWELTER_ASSERT(cmpinfo()[id].valid, "ComponentInfo::info called with invalid id.");
 
             return cmpinfo()[id];
         }
@@ -152,13 +165,19 @@ namespace Swelter
 
         /**
          * @brief Number of registered component types.
+         * @warning While another thread is registering a type, the count can include its slot
+         *          before its information is written. Use it outside parallel work (tests, debug).
          */
         static std::size_t count() noexcept
         {
-            return cmpinfo().size();
+            return next_id.load();
         }
 
         private:
+            /// Next free slot of the table, which is also the number of registered types.
+            /// fetch_add gives each new type its own slot, even if two threads register at the same time.
+            inline static constinit std::atomic<std::size_t> next_id{0};
+
             /**
              * @brief Holds the ID of @p T in a function-local static, so it is assigned only once.
              */
@@ -171,18 +190,20 @@ namespace Swelter
             }
 
             /**
-             * @brief Appends a new component to the registry.
+             * @brief Takes the next free slot of the registry and writes the component in it.
              * @param cmpinfo0 Information of the new component.
              * @return The ID given to it (its index in the registry).
              * @pre The registry has less than MAX_COMPONENTS types (checked only in debug).
              */
             static CmpId_t enlistType(ComponentInfo cmpinfo0)
             {
-                SWELTER_ASSERT(cmpinfo().size() < MAX_COMPONENTS, "Max component capacity exceeded.");
+                const std::size_t idx = next_id.fetch_add(1);
 
-                cmpinfo().emplace_back(cmpinfo0);
+                SWELTER_ASSERT(idx < MAX_COMPONENTS, "Max component capacity exceeded.");
 
-                return static_cast<CmpId_t>(cmpinfo().size() - 1UL);
+                cmpinfo()[idx] = cmpinfo0;
+
+                return static_cast<CmpId_t>(idx);
             }
 
             /**
@@ -190,11 +211,12 @@ namespace Swelter
              *
              * Function-local static: it is built on first use, so there is no static
              * initialization order problem, and it works the same in every compiler.
-             * @todo Protect with a mutex for the multithreaded version.
+             * Fixed size: it never reallocates, so info() can read it while another thread
+             * registers a type. Free slots keep ComponentInfo::valid at false.
              */
-            static std::vector<ComponentInfo>& cmpinfo()
+            static std::array<ComponentInfo,MAX_COMPONENTS>& cmpinfo()
             {
-                static std::vector<ComponentInfo> v;
+                static std::array<ComponentInfo,MAX_COMPONENTS> v;
                 return v;
             }
     };
