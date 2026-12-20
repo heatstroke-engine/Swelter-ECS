@@ -85,6 +85,15 @@ namespace Swelter
     constexpr std::size_t MAX_COMPONENTS = 256;
 
     /**
+     * @brief Maximum number of bundles that can be registered.
+     *
+     * @see BundleRegistry
+     */
+    #ifndef MAX_BUNDLES
+        #define MAX_BUNDLES 4096
+    #endif
+
+    /**
      * @brief Maximum number of singleton types that can be registered.
      *
      * It is also the size of the bitsets that record which singletons a system reads and writes.

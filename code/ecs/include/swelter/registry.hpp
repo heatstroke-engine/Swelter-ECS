@@ -230,7 +230,15 @@ namespace Swelter
      * and sorted only once, so creating or changing entities with several components
      * doesn't need to sort them again.
      * @note `<A,B>` and `<B,A>` are different bundles with the same IDs: both lead to the same archetype.
-     * @warning Not thread-safe: register all the bundles before starting any parallel work.
+     * @note Thread-safe: bundles can be registered from any thread, also while jobs are running
+     *       (for example, a command buffer that creates an entity with a new set of components).
+     *       - The same bundle from two threads: its ID is kept in a function-local static, whose
+     *         initialization the compiler synchronizes, so only one thread registers it and the
+     *         others wait for it.
+     *       - Two different bundles at the same time: each one takes its slot with an atomic
+     *         counter, so they never get the same ID.
+     *       - The table has a fixed size (MAX_BUNDLES) and never reallocates, so reading it
+     *         (ids(), declaredIds()) needs no lock and the references it returns never dangle.
      */
     struct BundleRegistry
     {
@@ -254,12 +262,13 @@ namespace Swelter
          * @brief Component IDs of a bundle.
          * @param id ID of an already registered bundle.
          * @return Its component IDs, sorted.
-         * @pre `id` was returned by id().
-         * @warning The reference can stop being valid when a new bundle is registered.
+         * @pre `id` was returned by id() (checked only in debug).
+         * @note The reference stays valid for the whole program: the table never reallocates.
          */
         static const std::vector<CmpId_t>& ids(const BundleId_t id)
         {
-            SWELTER_ASSERT(id < bundles().size());
+            SWELTER_ASSERT(id < bundles().size(), "Out of bounds bundle id.");
+            SWELTER_ASSERT(bundles()[id].valid, "Bundle id not registered.");
 
             return bundles()[id].sorted;
         }
@@ -271,16 +280,21 @@ namespace Swelter
          * column each argument of create() or add() goes to.
          * @param id ID of an already registered bundle.
          * @return Its component IDs, unsorted.
-         * @pre `id` was returned by id().
-         * @warning The reference can stop being valid when a new bundle is registered.
+         * @pre `id` was returned by id() (checked only in debug).
+         * @note The reference stays valid for the whole program: the table never reallocates.
          */
         static const std::vector<CmpId_t>& declaredIds(const BundleId_t id)
         {
-            SWELTER_ASSERT(id < bundles().size());
+            SWELTER_ASSERT(id < bundles().size(), "Out of bounds bundle id.");
+            SWELTER_ASSERT(bundles()[id].valid, "Bundle id not registered.");
 
             return bundles()[id].declared;
         }
         private:
+            /// Next free slot of the table, which is also the number of registered bundles.
+            /// fetch_add gives each new bundle its own slot, even if two threads register at the same time.
+            inline static constinit std::atomic<std::size_t> next_id{0};
+
             /**
              * @brief Component IDs of a registered bundle.
              */
@@ -288,12 +302,14 @@ namespace Swelter
             {
                 std::vector<CmpId_t> sorted;    ///< Sorted IDs: the set of the bundle.
                 std::vector<CmpId_t> declared;  ///< Same IDs in the order of the types.
+                bool valid {false};             ///< True once the bundle is registered. The free slots of the table keep false.
             };
 
             /**
-             * @brief Appends a new bundle to the registry.
+             * @brief Takes the next free slot of the registry and writes the bundle in it.
              * @tparam Ts Component types, without cv-qualifiers or references.
              * @return The ID given to it (its index in the registry).
+             * @pre The registry has less than MAX_BUNDLES bundles (checked only in debug).
              */
             template<typename... Ts>
             static BundleId_t enlist()
@@ -303,9 +319,11 @@ namespace Swelter
 
                 std::sort(sorted.begin(), sorted.end());
 
-                bundles().emplace_back(BundleInfo{std::move(sorted), std::move(declared)});
+                const std::size_t idx = next_id.fetch_add(1);
+                SWELTER_ASSERT(idx < MAX_BUNDLES, "Max number of Bundles reached.");
+                bundles()[idx] = BundleInfo{std::move(sorted), std::move(declared), true};
 
-                return static_cast<BundleId_t>(bundles().size() - 1);
+                return static_cast<BundleId_t>(idx);
             }
 
             /**
@@ -327,11 +345,12 @@ namespace Swelter
              *
              * Function-local static: it is built on first use, so there is no static
              * initialization order problem, and it works the same in every compiler.
-             * @todo Protect with a mutex for the multithreaded version.
+             * Fixed size: it never reallocates, so ids() and declaredIds() can read it while
+             * another thread registers a bundle. Free slots keep BundleInfo::valid at false.
              */
-            static std::vector<BundleInfo>& bundles()
+            static std::array<BundleInfo, MAX_BUNDLES>& bundles()
             {
-                static std::vector<BundleInfo> v;
+                static std::array<BundleInfo, MAX_BUNDLES> v;
                 return v;
             }
     };
