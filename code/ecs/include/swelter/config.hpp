@@ -47,6 +47,20 @@
     #define SWELTER_CHUNK_KB 16
 #endif
 
+/**
+ * @def SWELTER_MAX_BUNDLES
+ * @brief Maximum number of bundles that can be registered (4096 by default), chosen at compile time.
+ *
+ * Define it before including Swelter, or from the build (`-DSWELTER_MAX_BUNDLES=8192`, or
+ * `target_compile_definitions` in CMake), if a program uses more different bundles. Every
+ * translation unit of a program must see the same value: the BundleRegistry is shared, so mixing
+ * sizes would break the One Definition Rule.
+ * @see MAX_BUNDLES
+ */
+#ifndef SWELTER_MAX_BUNDLES
+    #define SWELTER_MAX_BUNDLES 4096
+#endif
+
 namespace Swelter
 {
     constexpr std::size_t bytes_in_kb = 1024;   ///< Number of bytes in a KB.
@@ -85,13 +99,11 @@ namespace Swelter
     constexpr std::size_t MAX_COMPONENTS = 256;
 
     /**
-     * @brief Maximum number of bundles that can be registered.
+     * @brief Maximum number of bundles that can be registered (4096 by default, see SWELTER_MAX_BUNDLES).
      *
      * @see BundleRegistry
      */
-    #ifndef MAX_BUNDLES
-        #define MAX_BUNDLES 4096
-    #endif
+    constexpr std::size_t MAX_BUNDLES = SWELTER_MAX_BUNDLES;
 
     /**
      * @brief Maximum number of singleton types that can be registered.
