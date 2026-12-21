@@ -39,12 +39,27 @@
  * and `hsecs_benchmarks_64`).
  *
  * It must be a power of 2 (checked at compile time). Every translation unit of a program must see
- * the same value: the ChunkPool is shared, so mixing sizes would break the One Definition Rule.
+ * the same value: Chunk, ChunkPool and Archetype are defined with CHUNK_SIZE, so mixing sizes would
+ * break the One Definition Rule.
  * It also sets the size of the blocks of the CommandArena, which uses CHUNK_SIZE.
  * @see CHUNK_SIZE
  */
 #ifndef SWELTER_CHUNK_KB
     #define SWELTER_CHUNK_KB 16
+#endif
+
+/**
+ * @def SWELTER_MAX_BUNDLES
+ * @brief Maximum number of bundles that can be registered (4096 by default), chosen at compile time.
+ *
+ * Define it before including Swelter, or from the build (`-DSWELTER_MAX_BUNDLES=8192`, or
+ * `target_compile_definitions` in CMake), if a program uses more different bundles. Every
+ * translation unit of a program must see the same value: the BundleRegistry is shared, so mixing
+ * sizes would break the One Definition Rule.
+ * @see MAX_BUNDLES
+ */
+#ifndef SWELTER_MAX_BUNDLES
+    #define SWELTER_MAX_BUNDLES 4096
 #endif
 
 namespace Swelter
@@ -83,6 +98,13 @@ namespace Swelter
      * @see CmpRegistry
      */
     constexpr std::size_t MAX_COMPONENTS = 256;
+
+    /**
+     * @brief Maximum number of bundles that can be registered (4096 by default, see SWELTER_MAX_BUNDLES).
+     *
+     * @see BundleRegistry
+     */
+    constexpr std::size_t MAX_BUNDLES = SWELTER_MAX_BUNDLES;
 
     /**
      * @brief Maximum number of singleton types that can be registered.

@@ -42,40 +42,48 @@ namespace Swelter
 
 
     /**
-     * @brief Global pool of chunks shared by all the archetypes.
+     * @brief Pool of chunks of one World, shared by all its archetypes.
      *
-     * Chunks are never returned to the system while the program runs: a freed
-     * chunk goes back to the pool and any archetype can reuse it. Since all
-     * chunks have the same size, there is no external fragmentation.
-     * The pool owns every chunk it creates and frees them at program exit.
+     * Each World owns one pool and passes it to its archetypes. Chunks are not returned to
+     * the system while the World lives: a freed chunk goes back to the pool and any archetype
+     * of the same World can reuse it. Since all chunks have the same size, there is no
+     * external fragmentation. The pool owns every chunk it creates and frees them when it is
+     * destroyed, together with its World.
      *
      * In debug (SWELTER_DEBUG) allocated chunks are filled with 0xCD and freed
      * chunks with 0xDD, to spot reads of uninitialized or freed memory.
-     * @warning Not thread-safe.
+     * @note Not synchronized, and it doesn't need to be (D-10): chunks are only taken and
+     *       returned by structural changes, which happen in the barriers of its World, on one
+     *       thread. Two Worlds on two threads don't share anything, because each has its own pool.
+     * @warning The archetypes keep a reference to the pool: it must outlive them (World
+     *          declares it before its archetypes, so it is destroyed after them).
      */
     struct ChunkPool
     {
+
+        ChunkPool() = default;
+
         /**
          * @brief Gets a chunk: the last freed one (LIFO), or a new one if the pool has none.
          *
          * LIFO reuse returns the chunk most likely to still be in cache.
          * @return A non-null chunk with uninitialized data.
          */
-        static Chunk* allocate()
+         Chunk* allocate()
         {
             Chunk* ret = nullptr;
 
-            if(frees().empty())
+            if(frees.empty())
             {
-                // Reserve first, so deallocate can always push into frees() without allocating.
-                frees().reserve(owned().size() + 1);
-                owned().emplace_back(std::make_unique_for_overwrite<Chunk>());
-                ret = owned().back().get();
+                // Reserve first, so deallocate can always push into frees without allocating.
+                frees.reserve(owned.size() + 1);
+                owned.emplace_back(std::make_unique_for_overwrite<Chunk>());
+                ret = owned.back().get();
             }
             else
             {
-                ret = frees().back();
-                frees().pop_back();
+                ret = frees.back();
+                frees.pop_back();
             }
             #if SWELTER_DEBUG
                 std::memset(ret->data,0xCD, CHUNK_SIZE);
@@ -91,57 +99,42 @@ namespace Swelter
          * @param chunk Chunk to return.
          * @pre @p chunk is not null, was obtained with allocate() and is not already free.
          */
-        static void deallocate(Chunk* chunk) noexcept
+         void deallocate(Chunk* chunk) noexcept
         {
             SWELTER_ASSERT(chunk != nullptr);
-            SWELTER_ASSERT(std::ranges::find(frees(), chunk) == frees().end());
-            SWELTER_ASSERT(std::ranges::find(owned(), chunk, &std::unique_ptr<Swelter::Chunk>::get) != owned().end());
+            SWELTER_ASSERT(std::ranges::find(frees, chunk) == frees.end());
+            SWELTER_ASSERT(std::ranges::find(owned, chunk, &std::unique_ptr<Swelter::Chunk>::get) != owned.end());
 
             #if SWELTER_DEBUG
                 std::memset(chunk->data,0xDD, CHUNK_SIZE);
             #endif
 
-            frees().emplace_back(chunk);
+            frees.emplace_back(chunk);
         }
 
         /**
          * @brief Number of chunks created by the pool (free and in use).
          */
-        static std::size_t ownedCount() noexcept
+         std::size_t ownedCount() const noexcept
         {
-            return owned().size();
+            return owned.size();
         }
 
         /**
          * @brief Number of chunks currently free in the pool.
          */
-        static std::size_t freeCount() noexcept
+         std::size_t freeCount() const noexcept
         {
-            return frees().size();
+            return frees.size();
         }
 
-        private:
-            /**
-             * @brief Free chunks, used as a LIFO stack.
-             *
-             * Function-local static: it is built on first use, so there is no static
-             * initialization order problem, and it works the same in every compiler.
-             * @todo Protect with a mutex for the multithreaded version.
-             */
-            static std::vector<Chunk*>& frees()
-            {
-                static std::vector<Chunk*> v;
-                return v;
-            }
+        ChunkPool(const ChunkPool&) = delete;
+        ChunkPool& operator=(const ChunkPool&) = delete;
+        ChunkPool(ChunkPool&&) = delete;
+        ChunkPool& operator=(ChunkPool&&) = delete;
 
-            /**
-             * @brief Every chunk created; owns their memory.
-             * @copydetails frees()
-             */
-            static std::vector<std::unique_ptr<Chunk>>& owned()
-            {
-                static std::vector<std::unique_ptr<Chunk>> v;
-                return v;
-            }
+        private:
+            std::vector<Chunk*> frees;
+            std::vector<std::unique_ptr<Chunk>> owned;
     };
 }

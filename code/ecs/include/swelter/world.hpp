@@ -402,8 +402,12 @@ namespace Swelter
              * @param values Arguments forwarded to the constructor of @p T.
              * @return The new singleton.
              * @pre This world doesn't have a @p T yet (checked only in debug).
-             * @warning Creating a singleton while systems are running is the caller's responsibility:
-             *          a system that declares @p T must find it already created when it runs.
+             * @note Creating a singleton while systems are running doesn't disturb the ones that read
+             *       other singletons: the table of this World has a fixed size (MAX_SINGLETONS) and never
+             *       reallocates, and the arena never moves the objects it already holds.
+             * @warning Not synchronized: create the singletons of a World from one thread at a time.
+             *          A system that declares @p T must find it already created when it runs: creating
+             *          @p T while a system reads it is a data race.
              */
             template<typename T, typename... Ts>
                 requires (SingletonType<std::remove_cvref_t<T>> && std::constructible_from<std::remove_cvref_t<T>, Ts...>)
@@ -411,9 +415,7 @@ namespace Swelter
             {
                 using U = std::remove_cvref_t<T>;
                 SingletonId_t id = SingletonRegistry::id<U>();
-                SWELTER_ASSERT(id >= singletons.size() || singletons[id] == nullptr, "Singleton already registered.");
-
-                singletons.resize(SingletonRegistry::count());
+                SWELTER_ASSERT(singletons[id] == nullptr, "Singleton already registered.");
 
                 U* p = singleton_arena.allocate<U>(std::forward<Ts>(values)...);
                 singletons[id] = p;
@@ -437,7 +439,7 @@ namespace Swelter
             {
                 using U = std::remove_cvref_t<T>;
                 SingletonId_t id = SingletonRegistry::id<U>();
-                SWELTER_ASSERT(id < singletons.size() && singletons[id] != nullptr, "Trying to get non registered singleton.");
+                SWELTER_ASSERT(singletons[id] != nullptr, "Trying to get non registered singleton.");
 
                 return *static_cast<U*>(singletons[id]);
             }
@@ -454,7 +456,7 @@ namespace Swelter
             {
                 using U = std::remove_cvref_t<T>;
                 SingletonId_t id = SingletonRegistry::id<U>();
-                SWELTER_ASSERT(id < singletons.size() && singletons[id] != nullptr, "Trying to get non registered singleton.");
+                SWELTER_ASSERT(singletons[id] != nullptr, "Trying to get non registered singleton.");
 
                 return *static_cast<U*>(singletons[id]);
             }
@@ -764,7 +766,7 @@ namespace Swelter
 
                 if(it == cold_map.end())
                 {
-                    archetypes.emplace_back(std::make_unique<Archetype>(sorted_ids,ids_bitset));
+                    archetypes.emplace_back(std::make_unique<Archetype>(sorted_ids,ids_bitset, chunk_pool));
                     ret = static_cast<ArchetypeId_t>(archetypes.size() - 1);
                     cold_map.emplace(ids_bitset, ret);
                 }
@@ -969,9 +971,10 @@ namespace Swelter
             }
 
             EntityTable table{};                                                        ///< Generation and location of every entity.
+            ChunkPool chunk_pool{};                                                     ///< Chunks of this World's archetypes. Declared before archetypes, so it is destroyed after them.
             std::vector<std::unique_ptr<Archetype> > archetypes{};                      ///< All archetypes, indexed by ID. unique_ptr keeps their address stable when the vector grows.
             std::unordered_map<std::bitset<MAX_COMPONENTS>, ArchetypeId_t> cold_map;    ///< Cold path: archetype of each set of IDs, used when there is no edge.
-            std::vector<void*> singletons{};                                            ///< Address of each singleton, indexed by its SingletonRegistry ID. nullptr if it doesn't exist in this World.
+            std::array<void*, MAX_SINGLETONS> singletons{};                             ///< Address of each singleton, indexed by its SingletonRegistry ID. nullptr if it doesn't exist in this World. Fixed size: it never reallocates, so a singleton can be read while another one is created.
             SingletonArena singleton_arena{};                                           ///< Memory of the singletons. Destroys them when the World is destroyed.
 
             // Lifetime of the JobSystem (D-15). Shared by every World, so both are static.

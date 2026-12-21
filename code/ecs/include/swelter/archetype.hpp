@@ -159,7 +159,7 @@ namespace Swelter
     /**
      * @brief Storage of all the entities that have exactly the same set of components.
      *
-     * Rows are stored in fixed-size chunks taken from the ChunkPool, with SoA layout:
+     * Rows are stored in fixed-size chunks taken from the ChunkPool of its World, with SoA layout:
      * an entity column first, then one column per component in ID order, each aligned
      * to COLUMN_ALIGN. Tags are part of the archetype but have no column.
      *
@@ -177,21 +177,23 @@ namespace Swelter
          */
         struct ChunkDescriptor
         {
-            Chunk* chunk        {nullptr};  ///< Chunk memory, owned by the ChunkPool.
+            Chunk* chunk        {nullptr};  ///< Chunk memory, owned by the ChunkPool of the World.
             std::uint32_t count {0};        ///< Number of rows in use.
         };
 
         /**
          * @brief Creates an empty archetype (without chunks) for a set of components.
          * @param ids0 Component IDs, already registered.
-         * @pre @p ids0 is sorted and has no repeated IDs.
+         * @param chunk_pool0 Pool of the World that owns the archetype, where it takes and returns its chunks.
+         * @pre @p ids0 is sorted and has no repeated IDs. @p chunk_pool0 outlives the archetype.
          */
-        explicit Archetype(const std::vector<CmpId_t>& ids0) :
+        explicit Archetype(const std::vector<CmpId_t>& ids0, ChunkPool& chunk_pool0) :
             ids(ids0),
             cmps_info(buildComponentInfo(ids0)),
             layout(computeLayout(cmps_info)),
             bitset(buildBitSet(ids0)),
-            chunks()
+            chunks(),
+            chunk_pool(chunk_pool0)
         {
             // The archetype identity is the sorted list of ids: getColumn<T> relies on it (lower_bound)
             SWELTER_ASSERT(std::ranges::is_sorted(ids), "Archetype ids must be sorted");
@@ -202,14 +204,17 @@ namespace Swelter
          * @brief Creates an empty archetype (without chunks) for a set of components.
          * @param ids0 Component IDs, already registered.
          * @param bitset0 Already computed bitset.
+         * @param chunk_pool0 Pool of the World that owns the archetype, where it takes and returns its chunks.
          * @pre @p ids0 is sorted and has no repeated IDs. @p bitset0 is the correct bitset representation of ids0.
+         *      @p chunk_pool0 outlives the archetype.
          */
-        explicit Archetype(const std::vector<CmpId_t>& ids0, const std::bitset<MAX_COMPONENTS>& bitset0) :
+        explicit Archetype(const std::vector<CmpId_t>& ids0, const std::bitset<MAX_COMPONENTS>& bitset0, ChunkPool& chunk_pool0) :
             ids(ids0),
             cmps_info(buildComponentInfo(ids0)),
             layout(computeLayout(cmps_info)),
             bitset(bitset0),
-            chunks()
+            chunks(),
+            chunk_pool(chunk_pool0)
         {
             // The archetype identity is the sorted list of ids: getColumn<T> relies on it (lower_bound)
             SWELTER_ASSERT(std::ranges::is_sorted(ids), "Archetype ids must be sorted");
@@ -239,7 +244,7 @@ namespace Swelter
                         cmp_info.destroy(column + r * cmp_info.size);
                     }
                 }
-                ChunkPool::deallocate(chunks[c].chunk);
+                chunk_pool.deallocate(chunks[c].chunk);
             }
             chunks.clear();
         }
@@ -266,7 +271,7 @@ namespace Swelter
             if(chunks.empty() || chunks.back().count == layout.capacity)
             {
                 //Add new chunk
-                Chunk* newchunk = ChunkPool::allocate();
+                Chunk* newchunk = chunk_pool.allocate();
                 ChunkDescriptor& newrow = chunks.emplace_back();
                 newrow.chunk = newchunk;
             }
@@ -474,7 +479,7 @@ namespace Swelter
             }
             if(--last_descriptor.count == 0)
             {
-                ChunkPool::deallocate(last_descriptor.chunk);
+                chunk_pool.deallocate(last_descriptor.chunk);
                 chunks.pop_back();
             }
             return moved_e;
@@ -496,5 +501,6 @@ namespace Swelter
         std::vector<BundleEdge> bundle_remove_edges;    ///< Where an entity goes when a bundle is removed. Filled by the World.
         private:
             std::vector<ChunkDescriptor> chunks;        ///< Chunks in use. All are full except the last one.
+            ChunkPool& chunk_pool;                      ///< Pool of the World that owns this archetype: its chunks come from it and go back to it.
     };
 }
