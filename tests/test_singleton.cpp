@@ -6,6 +6,10 @@
 
 #include "common.hpp"
 
+#include <atomic>
+#include <thread>
+#include <utility>
+
 namespace
 {
     struct STime  { float dt{ 0.f }; float total{ 0.f }; };
@@ -400,4 +404,84 @@ TEST(Singleton, Schedule)
         q.debugUpdate();
         CHECK(q.debugMatchedCount() == 0);
     }
+}
+
+namespace
+{
+    // Singleton types created only by the next test, so they are new to every World
+    template<int N>
+    struct SLate { int value{ N }; };
+
+    constexpr int LATE_SINGLETONS = 16;
+    constexpr std::size_t SINGLETON_READERS = 4;
+
+    template<int... Ns>
+    void emplaceLate(Swelter::World& w, std::integer_sequence<int, Ns...>)
+    {
+        (w.emplaceSingleton<SLate<Ns>>(), ...);
+    }
+
+    template<int... Ns>
+    bool checkLate(const Swelter::World& w, std::integer_sequence<int, Ns...>)
+    {
+        return ((w.getSingleton<SLate<Ns>>().value == Ns) && ...);
+    }
+}
+
+// Creating singletons while other threads read another one (#43). The table of the World has a
+// fixed size, so the new ones never move it: with a table that grows (std::vector + resize),
+// ThreadSanitizer reports a data race between the resize and the readers.
+TEST(Singleton, CreateWhileReading)
+{
+    Swelter::World w;
+    w.emplaceSingleton<STime>(STime{ 1.f, 2.f });
+
+    std::atomic<bool> stop{ false };
+    std::atomic<std::size_t> reading{ 0 };     // Readers that have already read the singleton once
+    std::array<std::size_t, SINGLETON_READERS> wrong{};
+    std::array<std::size_t, SINGLETON_READERS> reads{};
+
+    auto reader = [&](std::size_t t)
+    {
+        const Swelter::World& cw = w;
+
+        do
+        {
+            const STime& time = cw.getSingleton<STime>();
+            if (time.dt != 1.f || time.total != 2.f)
+            {
+                ++wrong[t];
+            }
+            if (++reads[t] == 1)
+            {
+                ++reading;
+            }
+        } while (!stop.load(std::memory_order_relaxed));
+    };
+
+    std::array<std::thread, SINGLETON_READERS> threads;
+    for (std::size_t t{}; t < SINGLETON_READERS; ++t)
+    {
+        threads[t] = std::thread(reader, t);
+    }
+
+    // Every reader is already reading before the main thread creates more singletons
+    while (reading.load() < SINGLETON_READERS)
+    {
+        std::this_thread::yield();
+    }
+    emplaceLate(w, std::make_integer_sequence<int, LATE_SINGLETONS>{});
+    stop = true;
+
+    for (auto& thread : threads)
+    {
+        thread.join();
+    }
+
+    for (std::size_t t{}; t < SINGLETON_READERS; ++t)
+    {
+        CHECK(wrong[t] == 0, "A reader saw a wrong value of the singleton");
+        CHECK(reads[t] > 0);
+    }
+    CHECK(checkLate(w, std::make_integer_sequence<int, LATE_SINGLETONS>{}), "A new singleton lost its value");
 }

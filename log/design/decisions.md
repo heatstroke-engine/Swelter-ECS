@@ -640,6 +640,8 @@ Cada firma registrada guarda las entidades que la cumplen y se actualiza tras ca
   - Un singleton que no se usa ocupa memoria hasta el final. Se acepta: hay pocos y viven toda la partida.
   - Sin la variante nula, un singleton opcional tiene que existir siempre, aunque sea con un estado "vacío" propio.
   - Fase 3: crear un singleton mientras otros hilos leen el almacén es una carrera de datos si la tabla `ID → dirección` crece. Habrá que limitarlo a las barreras o reservar la tabla por adelantado.
+    - **Resuelto (2026-12-21, #43): se reserva la tabla por adelantado.** Pasa de `std::vector<void*>` a un array fijo de `MAX_SINGLETONS` punteros (512 B por `World`), que empiezan a `nullptr` y nunca se realojan. Crear un singleton mientras los sistemas leen otros ya no es una carrera: son casillas distintas de una tabla que no se mueve, y la arena no mueve los objetos que ya tiene.
+    - Sigue sin estar sincronizado crear dos singletons a la vez en el mismo `World` (la arena no lo está), y crear `T` mientras un sistema lee `T` es un error del usuario: el sistema tiene que encontrarlo ya creado. Las aserciones solo comprueban que la casilla esté vacía al crear y ocupada al leer.
 
 ---
 

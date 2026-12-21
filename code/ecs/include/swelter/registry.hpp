@@ -400,7 +400,7 @@ namespace Swelter
          */
         static SingletonId_t count()
         {
-            return next_id;
+            return next_id.load();
         }
 
     private:
